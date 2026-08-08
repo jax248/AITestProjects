@@ -109,45 +109,6 @@ ado_test_agent/
 └── output/                    # Generated test data files (csv/json) land here
 ```
 
-## What's changed from the original scaffold
-
-If you're comparing against an earlier version of this project, here's what's
-different now and why - useful context if you're debugging something that doesn't
-match older notes:
-
-- **`mcp/` folder renamed to `ado_mcp/`.** The original name collided with the
-  actual `mcp` PyPI package that `pydantic-ai`'s MCP support depends on, causing
-  import errors. All references updated accordingly.
-- **`pydantic-ai`'s MCP API changed.** `MCPServerStdio` no longer exists in current
-  versions - replaced with `MCPToolset` (from `pydantic_ai.mcp`) built on a
-  `StdioTransport` (from `fastmcp.client.transports`). The `Agent` constructor
-  argument changed from `mcp_servers=[...]` to `toolsets=[...]`, and the
-  `async with agent.run_mcp_servers():` context manager is no longer needed -
-  toolsets connect/disconnect automatically around each `agent.run()` call.
-- **Gemini model construction changed.** Originally used a model-string shorthand
-  (e.g. `"google-gla:gemini-2.0-flash"`) passed straight to `Agent()`. This proved
-  fragile across `pydantic-ai` versions and across which environment variable name
-  a given version expects for the API key. Now built explicitly in
-  `agents/gemini_model.py` via `GoogleModel(model_name, provider=GoogleProvider(api_key=...))`,
-  passing the key straight from `settings.gemini.api_key` - removes both sources
-  of version drift in one place.
-- **ADO auth switched from interactive OAuth to PAT.** The ADO MCP server's default
-  `interactive` auth mode only supports Entra ID work/school accounts - it does not
-  work with personal Microsoft accounts (MSA), which most individual/sandbox ADO
-  orgs use. `ado_mcp/ado_server.py` now passes `--authentication pat` and supplies
-  the token via the `PERSONAL_ACCESS_TOKEN` environment variable (base64-encoded,
-  as the MCP server requires), sourced from `ADO_PAT` in `.env`.
-- **Project and user story selection are now interactive pickers, not free-text
-  input.** Originally you typed the exact ADO project name by hand. Now Flow 1 and
-  Flow 3 fetch the real project list via `list_projects()` and show a numbered menu.
-  Flow 1 additionally fetches `User Story` work items for the chosen project via
-  `list_user_stories()` and lets you **multi-select** several (comma-separated
-  numbers, e.g. `1,3,5`) to generate test cases against each one in a single run.
-- **Flow 2's save prompt now supports skipping.** Originally you had to choose CSV
-  or JSON. You can now also type `skip` to discard the generated data without saving.
-- **`requirements.txt`** now pins `pydantic-ai-slim[mcp,google]` instead of plain
-  `pydantic-ai` - both extras are required for this project to import successfully.
-
 ## Gemini model availability
 
 Google retires and renames Gemini models more often than most APIs. If you get a
