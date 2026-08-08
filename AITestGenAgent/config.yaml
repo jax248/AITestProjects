@@ -1,0 +1,24 @@
+# Non-secret settings. The Gemini API key lives in .env, NOT here.
+
+gemini:
+  # VERIFY: model string format against the pydantic-ai version you install,
+  # e.g. "gemini-3.5-flash-lite" or "gemini-3.5-flash"
+  model: "gemini-3.5-flash-lite"
+  temperature: 0.4
+
+ado:
+  # The part of your ADO URL after https://dev.azure.com/
+  organization: "jax248"
+  # Only load the MCP tool domains we actually need
+  domains:
+    - "core"
+    - "test-plans"
+
+mcp:
+  command: "npx"
+  args:
+    - "-y"
+    - "@azure-devops/mcp"
+
+app:
+  output_dir: "output"
