@@ -1,4 +1,4 @@
-from agents.ado_actions_agent import list_projects
+from agents.ado_actions_agent import list_projects, list_user_stories
 from agents.exploratory_agent import generate_exploratory_ideas
 
 
@@ -10,6 +10,37 @@ def _choose_from_list(items, label: str):
         if choice.isdigit() and 1 <= int(choice) <= len(items):
             return items[int(choice) - 1]
         print("Invalid selection, try again.")
+
+
+def _choose_multiple_from_list(items, label: str):
+    """
+    Multi-selection - pick one or more items via comma-separated numbers,
+    e.g. "1,3,5". Enter with no input skips entirely (returns an empty list).
+    """
+    for i, item in enumerate(items, start=1):
+        print(f"  {i}. {item.name} (id: {item.id})")
+    print(f"Enter {label} numbers separated by commas (e.g. 1,3,5), or press Enter to use all of them.")
+    while True:
+        raw = input(f"Select {label}(s): ").strip()
+        if not raw:
+            return []
+
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        indices: list[int] = []
+        valid = True
+        for p in parts:
+            if not p.isdigit() or not (1 <= int(p) <= len(items)):
+                print(f"'{p}' is not a valid number in range 1-{len(items)}. Try again.")
+                valid = False
+                break
+            indices.append(int(p))
+
+        if not valid:
+            continue
+
+        seen = set()
+        unique_indices = [i for i in indices if not (i in seen or seen.add(i))]
+        return [items[i - 1] for i in unique_indices]
 
 
 async def run() -> None:
@@ -30,12 +61,30 @@ async def run() -> None:
     project_choice = _choose_from_list(projects, "project")
     project = project_choice.name
 
-    feature = input("Feature (optional, press Enter to skip): ").strip()
-    feature = feature or None
-
-    print("\nGenerating exploratory charters... this may take a moment.")
+    print("\nFetching user stories for this project...")
     try:
-        result = await generate_exploratory_ideas(project, feature)
+        user_stories = (await list_user_stories(project)).stories
+    except Exception as exc:  # noqa: BLE001
+        print(f"Failed to fetch user stories: {exc}")
+        return
+
+    if not user_stories:
+        print(f"No user stories found in project '{project}'.")
+        return
+
+    print("\nAvailable user stories:")
+    selected = _choose_multiple_from_list(user_stories, "user story")
+
+    scope = selected if selected else user_stories
+    scope_ids = [s.id for s in scope]
+
+    if selected:
+        print(f"\nGenerating exploratory charters based on {len(scope)} selected user story/stories... this may take a moment.")
+    else:
+        print(f"\nNo selection made - using all {len(scope)} user stories as context... this may take a moment.")
+
+    try:
+        result = await generate_exploratory_ideas(project, scope_ids)
     except Exception as exc:  # noqa: BLE001
         print(f"Failed to generate exploratory charters: {exc}")
         return

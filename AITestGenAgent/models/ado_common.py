@@ -1,7 +1,7 @@
 """Shared ADO entity models used across more than one flow (e.g. project selection,
 used by both the test case flow and the exploratory flow)."""
 
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -23,3 +23,10 @@ class UserStoryInfo(BaseModel):
 
 class UserStoryList(BaseModel):
     stories: List[UserStoryInfo]
+
+
+class WorkItemDetails(BaseModel):
+    id: str
+    title: str
+    description: Optional[str] = None
+    acceptance_criteria: Optional[str] = None
