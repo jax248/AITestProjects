@@ -6,7 +6,8 @@ MCP tool itself.
 
 Which user stories to use is decided by the caller (flows/exploratory_tests.py)
 - either an explicit list the user picked, or every user story in the project
-if they chose not to pick specific ones.
+if they chose not to pick specific ones. An optional feature focus can also be
+passed alongside the stories as extra context.
 
 Note: this flow is read-only by design - there is no confirm-and-push step
 anywhere in this flow (matches spec: exploratory results are display-only).
@@ -32,12 +33,18 @@ def build_exploratory_agent() -> Agent:
     )
 
 
-async def generate_exploratory_ideas(project: str, user_story_ids: List[str]) -> ExploratoryResult:
+async def generate_exploratory_ideas(
+    project: str, user_story_ids: List[str], feature: str | None = None
+) -> ExploratoryResult:
     """
     user_story_ids: the IDs to base charters on. The caller passes either the
     user's specific selection, or every user story ID in the project if the
     user skipped selection - either way, this function just fetches full
     details for whatever IDs it's given.
+
+    feature: an optional free-text focus area the user wants emphasized -
+    passed alongside the fetched user stories as additional context, not used
+    to filter which stories get included.
     """
     agent = build_exploratory_agent()
 
@@ -52,10 +59,22 @@ async def generate_exploratory_ideas(project: str, user_story_ids: List[str]) ->
 
     stories_context = "\n".join(detail_blocks) if detail_blocks else "(no user stories provided)"
 
-    user_prompt = (
-        f"Project: {project}\n\n"
-        f"User stories to base exploratory charters on:\n{stories_context}"
-    )
+    user_prompt_parts = [
+        f"Project: {project}",
+        f"User stories to base exploratory charters on:\n{stories_context}",
+    ]
+
+    if feature:
+        user_prompt_parts.append(
+            f"Specific feature/area to focus exploration on: {feature}\n"
+            "Weight your charters toward this focus area where it's relevant to "
+            "the user stories above, without ignoring other clearly important "
+            "coverage those stories imply."
+        )
+    else:
+        user_prompt_parts.append("No specific feature focus given - cover the user stories broadly.")
+
+    user_prompt = "\n\n".join(user_prompt_parts)
 
     result = await agent.run(user_prompt)
     return result.output

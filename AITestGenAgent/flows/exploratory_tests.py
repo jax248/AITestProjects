@@ -79,12 +79,17 @@ async def run() -> None:
     scope_ids = [s.id for s in scope]
 
     if selected:
-        print(f"\nGenerating exploratory charters based on {len(scope)} selected user story/stories... this may take a moment.")
+        print(f"\n{len(scope)} user story/stories selected.")
     else:
-        print(f"\nNo selection made - using all {len(scope)} user stories as context... this may take a moment.")
+        print(f"\nNo selection made - using all {len(scope)} user stories as context.")
+
+    feature = input("Specific feature to explore (optional, press Enter to skip): ").strip()
+    feature = feature or None
+
+    print("\nGenerating exploratory charters... this may take a moment.")
 
     try:
-        result = await generate_exploratory_ideas(project, scope_ids)
+        result = await generate_exploratory_ideas(project, scope_ids, feature)
     except Exception as exc:  # noqa: BLE001
         print(f"Failed to generate exploratory charters: {exc}")
         return
