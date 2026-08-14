@@ -2,3 +2,4 @@ pydantic-ai-slim[mcp,google]
 pydantic
 python-dotenv
 pyyaml
+rich

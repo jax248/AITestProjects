@@ -79,25 +79,34 @@ async def wait_for_ado_mcp_ready(
 ) -> bool:
     """
     Retries the raw MCP session probe with increasing delay between attempts,
-    printing progress as it goes. Returns True once the server responds, False
-    if it never does within max_attempts.
+    showing progress via the shared Rich console as it goes. Returns True once
+    the server responds, False if it never does within max_attempts.
 
     The most common cause of a slow/failed first connection is npx resolving
     and downloading the @azure-devops/mcp package for the first time - once
     npx has it cached locally, subsequent startups are typically much faster.
     """
+    from ui.console_ui import console, print_success  # local import - avoids a
+    # circular import at module load time, since ui.console_ui doesn't need
+    # anything from this module
+
     delay = initial_delay
     for attempt in range(1, max_attempts + 1):
-        print(f"Connecting to Azure DevOps MCP server (attempt {attempt}/{max_attempts})...")
-        try:
-            await check_ado_mcp_session()
-            print("Connected to Azure DevOps MCP server.\n")
-            return True
-        except Exception as exc:  # noqa: BLE001
-            print(f"  Not ready yet: {exc}")
-            if attempt < max_attempts:
-                print(f"  Retrying in {delay:.0f}s...\n")
-                await asyncio.sleep(delay)
-                delay *= backoff
+        with console.status(
+            f"[bold cyan]Connecting to Azure DevOps MCP server (attempt {attempt}/{max_attempts})...[/bold cyan]",
+            spinner="dots",
+        ):
+            try:
+                await check_ado_mcp_session()
+            except Exception as exc:  # noqa: BLE001
+                console.print(f"[red]  Not ready yet:[/red] {exc}")
+                if attempt < max_attempts:
+                    console.print(f"[dim]  Retrying in {delay:.0f}s...[/dim]\n")
+                    await asyncio.sleep(delay)
+                    delay *= backoff
+                continue
+
+        print_success("Connected to Azure DevOps MCP server.\n")
+        return True
 
     return False
