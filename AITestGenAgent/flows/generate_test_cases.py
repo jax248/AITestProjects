@@ -21,22 +21,13 @@ from ui.console_ui import (
 )
 
 
-async def run() -> None:
-    print_header("Generate Test Cases")
-
-    with spinner("Fetching projects..."):
-        try:
-            projects = (await list_projects()).projects
-        except Exception as exc:  # noqa: BLE001
-            print_error(f"Failed to fetch projects: {exc}")
-            return
-
-    if not projects:
-        print_warning("No projects found in this organization.")
-        return
-
-    project_choice = choose_from_list(projects, "project")
-    project = project_choice.name
+async def _generate_modify_and_push_cycle(project: str) -> bool:
+    """One full cycle: pick user stories in `project`, generate, optionally
+    modify, optionally push. Returns True if the caller should go on to ask
+    whether to run another cycle (normal completion, including failures along
+    the way), or False if the user explicitly chose to go back to the main
+    menu at the user story selection step - in which case the caller should
+    skip that follow-up question and return immediately."""
 
     with spinner("Fetching user stories for this project..."):
         try:
@@ -44,16 +35,22 @@ async def run() -> None:
         except Exception as exc:  # noqa: BLE001
             print_error(f"Failed to fetch user stories: {exc}")
             print_warning("Cannot proceed without user stories - terminating this flow.")
-            return
+            return True
 
     if not user_stories:
         print_warning(
             f"No user stories found in project '{project}'. "
             "Cannot proceed without at least one - terminating this flow."
         )
-        return
+        return True
 
-    selected_stories = choose_multiple_from_list(user_stories, "user story", require_at_least_one=True)
+    selected_stories = choose_multiple_from_list(
+        user_stories, "user story", require_at_least_one=True, allow_back=True
+    )
+
+    if selected_stories is None:
+        print_info("Returning to main menu.")
+        return False
 
     reference_id = ask("Reference test case ID (optional, press Enter to skip)") or None
 
@@ -78,7 +75,7 @@ async def run() -> None:
 
     if not all_test_cases:
         print_warning("No test cases were generated overall.")
-        return
+        return True
 
     # Modification loop - keep applying changes until the user is satisfied
     while confirm("Would you like to modify anything in these test cases? (y/n)"):
@@ -105,18 +102,18 @@ async def run() -> None:
 
     if not confirm(f"Push all {len(all_test_cases)} generated test case(s) to ADO? (y/n)"):
         print_warning("Discarded - not pushed to ADO.")
-        return
+        return True
 
     with spinner("Fetching test plans..."):
         try:
             plans = (await list_test_plans(project)).plans
         except Exception as exc:  # noqa: BLE001
             print_error(f"Failed to fetch test plans: {exc}")
-            return
+            return True
 
     if not plans:
         print_warning("No test plans found for this project - cannot push.")
-        return
+        return True
 
     plan = choose_from_list(plans, "test plan")
 
@@ -125,11 +122,11 @@ async def run() -> None:
             suites = (await list_test_suites(project, plan.id)).suites
         except Exception as exc:  # noqa: BLE001
             print_error(f"Failed to fetch test suites: {exc}")
-            return
+            return True
 
     if not suites:
         print_warning("No test suites found in this plan - cannot push.")
-        return
+        return True
 
     suite = choose_from_list(suites, "test suite")
 
@@ -141,3 +138,32 @@ async def run() -> None:
                 print_error(f"Failed to push test case '{tc.title}': {exc}")
                 continue
         print_success(status)
+
+    return True
+
+
+async def run() -> None:
+    print_header("Generate Test Cases")
+
+    with spinner("Fetching projects..."):
+        try:
+            projects = (await list_projects()).projects
+        except Exception as exc:  # noqa: BLE001
+            print_error(f"Failed to fetch projects: {exc}")
+            return
+
+    if not projects:
+        print_warning("No projects found in this organization.")
+        return
+
+    project_choice = choose_from_list(projects, "project")
+    project = project_choice.name
+
+    while True:
+        should_ask_to_continue = await _generate_modify_and_push_cycle(project)
+
+        if not should_ask_to_continue:
+            return
+
+        if not confirm(f"Generate test cases for other user stories in '{project}'? (y/n)"):
+            break

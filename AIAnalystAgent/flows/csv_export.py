@@ -10,14 +10,14 @@ from pathlib import Path
 from typing import Dict, List
 
 from config import settings
+from ui.console_ui import confirm, print_success
 
 
 def maybe_export(rows: List[Dict], default_filename: str) -> None:
     if not rows:
         return
 
-    answer = input("\nExport this to CSV? (y/N): ").strip().lower()
-    if answer != "y":
+    if not confirm("Export this to CSV?"):
         return
 
     out_dir = Path(settings.app.output_dir)
@@ -30,4 +30,4 @@ def maybe_export(rows: List[Dict], default_filename: str) -> None:
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"Saved to {path}")
+    print_success(f"Saved to {path}")

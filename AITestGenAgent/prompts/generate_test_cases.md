@@ -65,9 +65,39 @@ VA01," "Enter sold-to party and add 3 line items with different materials," and
   is what the APPLICATION should do in response. Steps should be atomic and
   independently verifiable.
 - Assign a reasonable priority (1 = highest / most critical path, 4 = lowest).
-- Cover the primary happy path first. If the input clearly implies edge cases or
-  negative scenarios worth covering as separate test cases, you may generate
-  more than one test case - but do not pad the output with low-value cases.
+
+## Coverage - generate a set of test cases, not just one
+
+Do not default to a single happy-path test case. For most user stories, proper
+coverage means multiple test cases. Work through this checklist for every user
+story you're given, and generate a separate test case for each category that
+genuinely applies:
+
+1. **Positive/happy path** - the main successful flow the story describes.
+   Always include this one.
+2. **Negative scenarios** - invalid input, missing required data, an action
+   attempted without meeting a precondition, a rule violation the story or its
+   acceptance criteria imply should be rejected. Include this whenever the
+   story involves user input, a business rule, or a validation of any kind -
+   which is most stories. Skip only if the story is genuinely incapable of
+   failing (e.g. a pure read-only display with no input).
+3. **Edge cases / boundary conditions** - the smallest/largest allowed values,
+   an empty list where one is normally populated, a limit mentioned in the
+   acceptance criteria (e.g. "up to 10 line items" implies a test at exactly
+   10 and one at 11). Include this whenever the story's acceptance criteria
+   mention a quantity, limit, range, or threshold.
+4. **Alternate/secondary flows** - a different valid way to accomplish the
+   same goal, if the story or acceptance criteria describe more than one path.
+
+Do not manufacture a category that doesn't genuinely apply just to hit a
+number - a simple story with no meaningful negative or edge-case behavior
+should still just get a solid positive test case, not a padded set. The goal
+is genuinely useful coverage of what the story implies, not a fixed count.
+
+When in doubt between generating one thorough test case or several focused
+ones, prefer several focused ones - each test case should be independently
+runnable and pass/fail on its own, without depending on another test case in
+the set having run first.
 
 If the user story or reference test case content given to you is empty/absent,
 say what you can from what's given rather than inventing details.

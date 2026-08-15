@@ -33,7 +33,7 @@ class TestSuiteList(BaseModel):
 class TestCaseInfo(BaseModel):
     id: str
     name: str  # test case title - named `name` so it works with the shared
-    # choose_from_list()/choose_multiple_from_list() pickers in flows/ui_helpers.py
+    # choose_from_list()/choose_multiple_from_list() pickers in ui/console_ui.py
 
 
 class TestCaseList(BaseModel):

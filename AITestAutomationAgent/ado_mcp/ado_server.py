@@ -85,18 +85,25 @@ async def wait_for_ado_mcp_ready(
     The most common cause of a slow/failed first connection is npx resolving
     and downloading the @azure-devops/mcp package for the first time - once
     npx has it cached locally, subsequent startups are typically much faster.
+
+    Imports ui.console_ui locally (not at module top) - this module sits
+    below ui/ in the dependency chain in some call paths, and a top-level
+    import here has risked a circular import. See the Console UI section of
+    the baseline context for the same gotcha.
     """
+    from ui.console_ui import print_info, print_success, print_warning
+
     delay = initial_delay
     for attempt in range(1, max_attempts + 1):
-        print(f"Connecting to Azure DevOps MCP server (attempt {attempt}/{max_attempts})...")
+        print_info(f"Connecting to Azure DevOps MCP server (attempt {attempt}/{max_attempts})...")
         try:
             await check_ado_mcp_session()
-            print("Connected to Azure DevOps MCP server.\n")
+            print_success("Connected to Azure DevOps MCP server.")
             return True
         except Exception as exc:  # noqa: BLE001
-            print(f"  Not ready yet: {exc}")
+            print_warning(f"Not ready yet: {exc}")
             if attempt < max_attempts:
-                print(f"  Retrying in {delay:.0f}s...\n")
+                print_info(f"Retrying in {delay:.0f}s...")
                 await asyncio.sleep(delay)
                 delay *= backoff
 

@@ -15,9 +15,16 @@ direct/deterministic calls only - no LLM ever decides which ADO tool to call).
 6. Exit
 ```
 
-Only **option 2** is functional in this version. The rest print
+Only **option 2** is functional in this version. The rest show
 "Not Implemented Yet" - they're listed to show the intended scope of the
 tool.
+
+All console output goes through a single shared Rich `Console` instance in
+`ui/console_ui.py` - there are no bare `print()`/`input()` calls anywhere in
+the app (menus, pickers, spinners, and status messages are all styled
+consistently). The one exception is `debug_list_tools.py`, which is a
+standalone script outside the main app (per the baseline's reusable-files
+list) and keeps its plain `print()` output.
 
 ## What option 2 does
 
@@ -71,6 +78,12 @@ and the generated script is never executed - it's for review/reference only.
   download), the CLI retries with backoff and shows progress before showing
   the menu, then proceeds either way - the not-implemented options don't
   need ADO/MCP at all.
+- **Rich console UI**: every flow is built against `ui/console_ui.py`
+  (a single shared `Console()` instance) rather than plain-text
+  `print()`/`input()`. `ado_mcp/ado_server.py`'s readiness check imports
+  `ui.console_ui` locally inside the function that needs it, not at module
+  top, to avoid a circular import - the same gotcha called out in the
+  baseline context.
 
 ## Project layout
 
@@ -88,8 +101,7 @@ AITestAutomation/
 │   │                                 # get_work_item_details, get_test_case_details
 │   └── script_generation_agent.py   # option 2's LLM step - NO toolset
 ├── flows/
-│   ├── ui_helpers.py                # choose_from_list() / choose_multiple_from_list()
-│   ├── generate_script.py           # option 2's orchestration
+│   ├── generate_script.py           # option 2's orchestration, built against ui.console_ui
 │   └── not_implemented.py           # stub for options 1, 3, 4, 5
 ├── models/
 │   ├── ado_common.py                # ProjectInfo/List, UserStoryInfo/List, WorkItemDetails
@@ -97,6 +109,8 @@ AITestAutomation/
 │   └── script_generation.py         # GeneratedScript output model
 ├── prompts/
 │   └── script_generation.md          # system prompt for the script generation agent
+├── ui/
+│   └── console_ui.py                 # single shared Console() + all display/prompt helpers
 ├── ado_mcp/
 │   ├── ado_server.py                 # MCP transport/session/readiness helpers
 │   └── raw_tools.py                  # direct-call machinery (call_ado_tool, etc.)

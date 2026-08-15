@@ -23,6 +23,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from ado_mcp.raw_tools import call_ado_tool, extract_list
+from ui.console_ui import print_warning
 from models.ado_common import (
     ProjectInfo,
     ProjectList,
@@ -254,8 +255,8 @@ async def list_test_cases(project: str, plan_id: str, suite_id: str) -> TestCase
 
     if raw_cases and not ids:
         sample_keys = sorted(raw_cases[0].keys()) if isinstance(raw_cases[0], dict) else []
-        print(
-            f"  [list_test_cases] Got {len(raw_cases)} raw item(s) from ADO but couldn't find "
+        print_warning(
+            f"[list_test_cases] Got {len(raw_cases)} raw item(s) from ADO but couldn't find "
             f"an id under 'workItem', 'testCase', or the top level on any of them. "
             f"Sample item keys: {sample_keys}. The response shape differs from what's expected - "
             "inspect it with debug_list_tools.py and adjust list_test_cases()."

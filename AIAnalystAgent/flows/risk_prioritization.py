@@ -13,33 +13,41 @@ from typing import Dict, List, Tuple
 from agents import ado_actions_agent
 from agents.risk_agent import rank_by_risk
 from flows import csv_export
-from flows.ui_helpers import choose_from_list
 from models.ado_test_common import TestCaseInfo, TestCaseList
 from models.risk import RiskScoredItem
+from ui.console_ui import (
+    choose_from_list,
+    print_header,
+    print_info,
+    print_progress,
+    print_risk_table,
+    print_warning,
+    spinner,
+)
 
 
 async def run() -> None:
-    print("\n--- Risk-Based Prioritization Assistant ---\n")
+    print_header("Risk-Based Prioritization Assistant")
 
     projects = await ado_actions_agent.list_projects()
     if not projects.projects:
-        print("No projects found.")
+        print_warning("No projects found.")
         return
     project = choose_from_list(projects.projects, "project")
 
     test_cases = await _select_test_cases(project.name)
     if not test_cases.cases:
-        print("No test cases found to rank.")
+        print_warning("No test cases found to rank.")
         return
 
-    print(f"\nFetching context for {len(test_cases.cases)} test case(s)...")
+    print_info(f"Fetching context for {len(test_cases.cases)} test case(s)...")
     context_text, priority_by_id = await _build_risk_context(project.name, test_cases.cases)
 
-    print("Scoring risk...")
-    assessment = await rank_by_risk(context_text)
+    with spinner("Scoring risk..."):
+        assessment = await rank_by_risk(context_text)
 
     ranked = sorted(assessment.items, key=lambda i: i.risk_score, reverse=True)
-    _display(ranked, priority_by_id)
+    print_risk_table(ranked, priority_by_id)
     _maybe_export_csv(ranked, priority_by_id)
 
 
@@ -49,24 +57,24 @@ async def _select_test_cases(project: str) -> TestCaseList:
     skipped, per the spec for this flow."""
     plans = await ado_actions_agent.list_test_plans(project)
     if not plans.plans:
-        print("No test plans found in this project.")
+        print_warning("No test plans found in this project.")
         return TestCaseList(cases=[])
 
     plan = choose_from_list(plans.plans, "test plan", allow_skip=True)
     if plan is None:
-        print("\nNo plan selected - scanning all test cases across all plans/suites in the project.")
+        print_info("No plan selected - scanning all test cases across all plans/suites in the project.")
         return await ado_actions_agent.list_all_test_cases(project)
 
     suites = await ado_actions_agent.list_test_suites(project, plan.id)
     if not suites.suites:
-        print("No suites found in this plan.")
+        print_warning("No suites found in this plan.")
         return TestCaseList(cases=[])
 
     suite = choose_from_list(suites.suites, "test suite", allow_skip=True)
     if suite is not None:
         return await ado_actions_agent.list_test_cases(project, plan.id, suite.id)
 
-    print("\nNo suite selected - scanning all suites in this plan.")
+    print_info("No suite selected - scanning all suites in this plan.")
     combined: List[TestCaseInfo] = []
     seen_ids = set()
     for s in suites.suites:
@@ -95,7 +103,7 @@ async def _build_risk_context(project: str, cases: List[TestCaseInfo]) -> Tuple[
     blocks = []
     priority_by_id: Dict[str, str] = {}
     for idx, case in enumerate(cases, start=1):
-        print(f"  [{idx}/{total}] Fetching #{case.id} {case.name} ...")
+        print_progress(idx, total, f"Fetching #{case.id} {case.name} ...")
         item = await ado_actions_agent.get_work_item_full(project, case.id)
         priority_by_id[item.id] = item.priority or "unknown"
         linked_stories, linked_bugs = await ado_actions_agent.get_linked_stories_and_bugs(project, item)
@@ -128,20 +136,6 @@ async def _build_risk_context(project: str, cases: List[TestCaseInfo]) -> Tuple[
         blocks.append("\n".join(lines))
 
     return "\n\n".join(blocks), priority_by_id
-
-
-def _display(ranked: List[RiskScoredItem], priority_by_id: Dict[str, str]) -> None:
-    print("\n=== Risk-Ranked Test Cases (highest risk first) ===\n")
-    if not ranked:
-        print("No ranking produced.")
-        return
-
-    print(f"{'Risk':<6} {'Priority':<10} {'Title':<55} Rationale")
-    print("-" * 110)
-    for item in ranked:
-        title = item.title if len(item.title) <= 52 else item.title[:52] + "..."
-        priority = priority_by_id.get(item.id, "unknown")
-        print(f"{item.risk_score:<6} {priority:<10} {title:<55} {item.rationale}")
 
 
 def _maybe_export_csv(ranked: List[RiskScoredItem], priority_by_id: Dict[str, str]) -> None:

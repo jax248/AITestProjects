@@ -21,6 +21,9 @@ I'll describe the new agent's specific purpose/flows.
   validates both together
 - System prompts as separate `.md` files under `prompts/`, one per
   generation flow — never inline strings in Python
+- **Rich** for all console output — a single shared `Console` instance, no
+  bare `print()`/`input()` calls anywhere once adopted (see the dedicated
+  section below)
 
 ## Core architectural principle — this is the most important lesson
 
@@ -124,7 +127,41 @@ the middle group) BEFORE attempting `json.loads()`. This is essential for any
 direct/raw tool call — confirmed present on `wit_query` results, likely
 applies broadly.
 
-## Standing gotchas (all previously debugged — don't rediscover these)
+## Console UI pattern — always use this, don't hand-roll print/input
+
+Every flow uses a shared `ui/console_ui.py` module (a single `Console()`
+instance plus helpers) instead of bare `print()`/`input()`. New agents should
+copy this file verbatim and build every flow against it from the start,
+rather than writing plain-text flows first and "prettifying" later — retrofitting
+took a full pass through every flow file in the baseline.
+
+Helpers this module provides (all reusable as-is):
+- `print_header(title)` — a `console.rule()` section divider
+- `print_menu(title, options)` — a bordered panel with a numbered options table
+- `choose_from_list(items, label, allow_skip=False)` — renders a Rich table of
+  `.name`/`.id` items, prompts for a single numeric choice, re-prompts on
+  invalid input
+- `choose_multiple_from_list(items, label, require_at_least_one=False)` —
+  same, but comma-separated multi-select (e.g. `1,3,5`)
+- `spinner(message)` — context manager wrapping `console.status(...)`; use
+  for any awaited call that takes a moment (MCP fetch, Gemini generation)
+- `print_error` / `print_warning` / `print_success` / `print_info` — styled,
+  color-coded single-line messages
+- `confirm(prompt)` — y/n prompt, returns bool
+- `ask(prompt, default=None)` — free-text prompt, returns stripped string
+- `print_test_case(index, tc)` / `print_charter(index, charter)` — domain-
+  specific panel renderers from the baseline; a new agent will likely add its
+  own equivalents for whatever structured content it displays (follow the
+  same panel-plus-table pattern)
+
+One gotcha already hit: if a function outside `flows/` needs to show
+progress (e.g. `ado_mcp/ado_server.py`'s MCP readiness check), importing
+`ui.console_ui` at the top of that module risks a circular import depending
+on how things are wired — the baseline resolves this with a **local import
+inside the function** that needs it. Watch for this if a new agent's
+low-level modules also want to print something.
+
+
 
 1. **Never name a local package/folder `mcp`.** It collides with the actual
    `mcp` PyPI package that `pydantic-ai`'s MCP support imports internally,
@@ -201,17 +238,29 @@ applies broadly.
     internal research process, the fix is to remove its tool access and feed
     it pre-fetched plain text, not to write a longer prompt asking it to
     behave.
+11. **Permissive language in a prompt ("you *may* do X") gets treated as
+    "default to not doing X."** The baseline's test case generation prompt
+    originally said the model "may generate more than one test case" if
+    edge/negative scenarios were implied — in practice this produced a single
+    happy-path test case almost every time. The fix was replacing it with an
+    explicit, directive checklist (positive path always; negative scenarios
+    whenever input/validation/business rules are involved; edge cases
+    whenever a limit/quantity is mentioned; alternate flows when the story
+    describes more than one path) with a guardrail against padding when a
+    category genuinely doesn't apply. General lesson for any new agent's
+    prompts: when a specific behavior is actually required, state it as a
+    requirement/checklist, not as a permission.
 
 ## Reusable file structure
 
 ```
 <new_agent_name>/
-├── main.py                    # CLI entrypoint, startup MCP readiness check, menu loop
+├── main.py                    # CLI entrypoint, styled menu via ui.console_ui, startup MCP readiness check
 ├── config.py                   # Settings(BaseModel): GeminiConfig, AdoConfig, McpConfig, AppConfig
 ├── config.yaml                  # non-secret settings
 ├── .env.example                 # GEMINI_API_KEY + ADO_PAT template
 ├── .gitignore                   # excludes .env, __pycache__, .venv, output/*.csv|json
-├── requirements.txt              # pydantic-ai-slim[mcp,google], pydantic, python-dotenv, pyyaml
+├── requirements.txt              # pydantic-ai-slim[mcp,google], pydantic, python-dotenv, pyyaml, rich
 ├── debug_list_tools.py           # standalone - dump live tool names/schemas, run before coding new lookups
 ├── agents/
 │   ├── gemini_model.py            # build_gemini_model() - explicit GoogleModel+GoogleProvider construction
@@ -221,17 +270,23 @@ applies broadly.
 │   └── <flow>_agent.py             # one per generation/analysis flow - Agent with NO toolset,
 │                                     # takes already-fetched content as function args
 ├── flows/
-│   ├── ui_helpers.py                # choose_from_list() / choose_multiple_from_list() - shared CLI pickers
-│   └── <flow>.py                    # one per menu option - orchestrates picker(s) -> fetch -> agent -> display/save
+│   └── <flow>.py                    # one per menu option - orchestrates picker(s) -> fetch -> agent -> display/save,
+│                                     # built against ui.console_ui from the start (see Console UI section above)
 ├── models/
 │   ├── ado_common.py                # ProjectInfo/List, UserStoryInfo/List, WorkItemDetails - reusable as-is
 │   └── <flow>.py                    # Pydantic output_type model(s) per flow
 ├── prompts/
 │   └── <flow>.md                    # one system prompt per flow - state clearly that the agent has NO
-│                                     # tool access and is given content directly, to avoid gotcha #10 above
+│                                     # tool access and is given content directly (gotcha #10), and use
+│                                     # directive/checklist language for anything that's actually required
+│                                     # rather than permissive "may" language (gotcha #11)
+├── ui/
+│   └── console_ui.py                 # single shared Console() + all display/prompt helpers - see the
+│                                      # dedicated Console UI section above; reusable as-is
 └── ado_mcp/
     ├── ado_server.py                 # _build_transport(), get_ado_mcp_toolset() (currently-unused fallback),
-    │                                   # check_ado_mcp_session(), wait_for_ado_mcp_ready()
+    │                                   # check_ado_mcp_session(), wait_for_ado_mcp_ready() (uses ui.console_ui
+    │                                   # via a local import - see the circular-import gotcha above)
     └── raw_tools.py                   # call_ado_tool(), extract_list(), _strip_untrusted_wrapper() -
                                          # the direct-call machinery, reusable as-is
 ```
@@ -241,8 +296,8 @@ applies broadly.
 These have no project-specific logic and should just be copied over:
 `config.py`, `.gitignore`, `requirements.txt`, `ado_mcp/ado_server.py`,
 `ado_mcp/raw_tools.py`, `agents/gemini_model.py`, `agents/prompt_loader.py`,
-`debug_list_tools.py`, `flows/ui_helpers.py`, `models/ado_common.py`
-(includes `ProjectInfo`/`ProjectList`, `UserStoryInfo`/`UserStoryList`,
+`debug_list_tools.py`, `ui/console_ui.py`, `models/ado_common.py` (includes
+`ProjectInfo`/`ProjectList`, `UserStoryInfo`/`UserStoryList`,
 `WorkItemDetails` — generically useful for any flow needing project/story
 context). `main.py` and `config.yaml` need light editing (menu options,
 project name in comments) but follow the same shape every time.

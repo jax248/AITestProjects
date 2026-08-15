@@ -31,43 +31,43 @@ from typing import Dict, List, Set, Tuple
 
 from agents import ado_actions_agent
 from flows import csv_export
-from flows.ui_helpers import choose_from_list
 from models.ado_test_common import WorkItemFull, WorkItemLink
+from ui.console_ui import choose_from_list, print_header, print_info, print_progress, print_traceability_summary, print_warning
 
 
 async def run() -> None:
-    print("\n--- Traceability & Coverage Analysis ---\n")
+    print_header("Traceability & Coverage Analysis")
 
     projects = await ado_actions_agent.list_projects()
     if not projects.projects:
-        print("No projects found.")
+        print_warning("No projects found.")
         return
     project = choose_from_list(projects.projects, "project")
 
-    print("\nFetching user stories, test cases, and bugs (this scans the whole project)...")
+    print_info("Fetching user stories, test cases, and bugs (this scans the whole project)...")
     stories = await ado_actions_agent.list_user_stories(project.name)
     test_cases = await ado_actions_agent.list_all_test_cases(project.name)
     bugs = await ado_actions_agent.list_bugs(project.name)
 
-    print(
+    print_info(
         f"Found {len(stories.stories)} user stor{'y' if len(stories.stories) == 1 else 'ies'}, "
         f"{len(test_cases.cases)} test case(s), {len(bugs.bugs)} bug(s). "
-        "Fetching link details for each (this can take a while on larger projects)...\n"
+        "Fetching link details for each (this can take a while on larger projects)..."
     )
 
     story_full: Dict[str, WorkItemFull] = {}
     for idx, s in enumerate(stories.stories, start=1):
-        print(f"  Story  [{idx}/{len(stories.stories)}] #{s.id} {s.name}")
+        print_progress(idx, len(stories.stories), f"Story #{s.id} {s.name}")
         story_full[s.id] = await ado_actions_agent.get_work_item_full(project.name, s.id)
 
     case_full: Dict[str, WorkItemFull] = {}
     for idx, c in enumerate(test_cases.cases, start=1):
-        print(f"  Case   [{idx}/{len(test_cases.cases)}] #{c.id} {c.name}")
+        print_progress(idx, len(test_cases.cases), f"Case #{c.id} {c.name}")
         case_full[c.id] = await ado_actions_agent.get_work_item_full(project.name, c.id)
 
     bug_full: Dict[str, WorkItemFull] = {}
     for idx, b in enumerate(bugs.bugs, start=1):
-        print(f"  Bug    [{idx}/{len(bugs.bugs)}] #{b.id} {b.title}")
+        print_progress(idx, len(bugs.bugs), f"Bug #{b.id} {b.title}")
         bug_full[b.id] = await ado_actions_agent.get_work_item_full(project.name, b.id)
 
     story_ids: Set[str] = set(story_full)
@@ -79,7 +79,7 @@ async def run() -> None:
     broken_links = await _find_broken_links(project.name, story_full, case_full, bug_full, known_ids)
     uncovered_bugs = _find_uncovered_bugs(story_full, bug_full, uncovered_stories)
 
-    _display(uncovered_stories, orphaned_cases, broken_links, uncovered_bugs)
+    print_traceability_summary(uncovered_stories, orphaned_cases, broken_links, uncovered_bugs)
     _maybe_export_csv(uncovered_stories, orphaned_cases, broken_links, uncovered_bugs)
 
 
@@ -150,35 +150,6 @@ def _find_uncovered_bugs(
         if not any(area == ca or area.startswith(ca + "\\") for ca in covered_areas):
             uncovered_bugs.append(item)
     return uncovered_bugs
-
-
-def _display(uncovered_stories, orphaned_cases, broken_links, uncovered_bugs) -> None:
-    print("=== Traceability & Coverage Summary ===")
-    print(f"  User stories with no linked test case : {len(uncovered_stories)}")
-    print(f"  Orphaned test cases (no requirement)   : {len(orphaned_cases)}")
-    print(f"  Broken links                           : {len(broken_links)}")
-    print(f"  Bugs in areas with no test coverage    : {len(uncovered_bugs)}")
-
-    print("\n--- User stories with no linked test case ---")
-    print("  None." if not uncovered_stories else "")
-    for item in uncovered_stories:
-        print(f"  #{item.id} {item.title}")
-
-    print("\n--- Orphaned test cases (no linked requirement) ---")
-    print("  None." if not orphaned_cases else "")
-    for item in orphaned_cases:
-        print(f"  #{item.id} {item.title}")
-
-    print("\n--- Broken links ---")
-    print("  None." if not broken_links else "")
-    for item, link in broken_links:
-        print(f"  #{item.id} {item.title}  ->  broken link to #{link.target_id} ({link.rel})")
-
-    print("\n--- Bugs tied to areas with no test coverage ---")
-    print("  None." if not uncovered_bugs else "")
-    for item in uncovered_bugs:
-        print(f"  #{item.id} {item.title} (area: {item.area_path})")
-    print()
 
 
 def _maybe_export_csv(uncovered_stories, orphaned_cases, broken_links, uncovered_bugs) -> None:

@@ -77,22 +77,32 @@ def choose_from_list(items, label: str, allow_skip: bool = False):
         print_error("Invalid selection, try again.")
 
 
-def choose_multiple_from_list(items, label: str, require_at_least_one: bool = False):
+def choose_multiple_from_list(
+    items, label: str, require_at_least_one: bool = False, allow_back: bool = False
+):
     """
     Multi-selection - pick one or more items via comma-separated numbers,
     e.g. "1,3,5". If require_at_least_one is False, Enter with no input skips
     entirely (returns an empty list). If True, empty input re-prompts instead
-    of being accepted.
+    of being accepted. If allow_back is True, entering "0" returns None - a
+    distinct sentinel from the empty-list skip case, meaning "the caller
+    should abandon this flow and go back" rather than "proceed with nothing
+    selected."
     """
     console.print(_render_item_table(items))
 
+    back_note = " Enter 0 to go back to the main menu." if allow_back else ""
     if require_at_least_one:
-        print_info(f"Enter {label} numbers separated by commas (e.g. 1,3,5). At least one is required.")
+        print_info(f"Enter {label} numbers separated by commas (e.g. 1,3,5). At least one is required.{back_note}")
     else:
-        print_info(f"Enter {label} numbers separated by commas (e.g. 1,3,5), or press Enter to skip.")
+        print_info(f"Enter {label} numbers separated by commas (e.g. 1,3,5), or press Enter to skip.{back_note}")
 
     while True:
         raw = Prompt.ask(f"Select {label}(s)", default="", show_default=False).strip()
+
+        if allow_back and raw == "0":
+            return None
+
         if not raw:
             if require_at_least_one:
                 print_error(f"At least one {label} is required - please enter a number.")
