@@ -1,0 +1,9 @@
+pydantic-ai-slim[google]
+pydantic
+python-dotenv
+pyyaml
+rich
+pandas
+openpyxl
+tabulate
+python-docx

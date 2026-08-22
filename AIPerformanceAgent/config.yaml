@@ -1,0 +1,19 @@
+# Non-secret settings. The Gemini API key lives in .env, NOT here.
+
+gemini:
+  # Plain Gemini model name - no provider prefix. Passed directly to GoogleModel.
+  model: "gemini-3.5-flash-lite"
+  temperature: 0.4
+
+app:
+  input_dir: "input"
+  output_dir: "output"
+  # Expected filenames (stem only) inside input_dir. Extension is resolved
+  # automatically by input_files.py (tries .csv/.xlsx/.json/.txt/.md/.pdf/
+  # image formats depending on the artifact - see that file).
+  files:
+    nfr_sla: "nfr_sla"
+    baseline_results: "baseline_results"
+    peak_results: "peak_results"
+    infra_monitors: "infra_monitors"
+    architecture_diagram: "architecture_diagram"
