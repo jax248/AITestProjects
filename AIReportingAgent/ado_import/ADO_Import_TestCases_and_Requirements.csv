@@ -1,0 +1,29 @@
+Work Item Type,Title,Assigned To,State,Area Path,Iteration Path,Tags,Automation Status,Tosca Test Case ID,SAP Transaction,Linked Requirement,External ID
+User Story,GL document posting and balance display,,Active,SAP-Project\FI,SAP-Project\Sprint 14,requirement,,,,,REQ-FI-104
+User Story,Automatic payment program F110,,Active,SAP-Project\FI,SAP-Project\Sprint 14,requirement,,,,,REQ-FI-121
+User Story,Invoice verification MIRO,,Active,SAP-Project\MM,SAP-Project\Sprint 14,requirement,,,,,REQ-MM-214
+User Story,Stock overview reporting,,Active,SAP-Project\MM,SAP-Project\Sprint 14,requirement,,,,,REQ-MM-218
+User Story,Material master creation,,Active,SAP-Project\MM,SAP-Project\Sprint 14,requirement,,,,,REQ-MM-222
+User Story,Pricing condition determination,,Active,SAP-Project\SD,SAP-Project\Sprint 14,requirement,,,,,REQ-SD-305
+User Story,Outbound delivery processing,,Active,SAP-Project\SD,SAP-Project\Sprint 14,requirement,,,,,REQ-SD-312
+User Story,Billing document creation,,Active,SAP-Project\SD,SAP-Project\Sprint 14,requirement,,,,,REQ-SD-318
+User Story,Credit memo processing,,Active,SAP-Project\SD,SAP-Project\Sprint 14,requirement,,,,,REQ-SD-320
+User Story,Production order confirmation,,Active,SAP-Project\PP,SAP-Project\Sprint 14,requirement,,,,,REQ-PP-405
+User Story,Employee hire action,,Active,SAP-Project\HCM,SAP-Project\Sprint 14,requirement,,,,,REQ-HR-501
+User Story,Manage Sales Orders Fiori app,,Active,SAP-Project\FI,SAP-Project\Sprint 14,requirement,,,,,REQ-FIO-609
+User Story,IDoc outbound ORDERS05,,Active,SAP-Project\Interfaces,SAP-Project\Sprint 14,requirement,,,,,REQ-INT-701
+User Story,CPI Sales-to-WMS interface,,Active,SAP-Project\Interfaces,SAP-Project\Sprint 14,requirement,,,,,REQ-INT-709
+Test Case,FI_03_Display_GL_Balances_FAGLB03,,Design,SAP-Project\FI,SAP-Project\Sprint 14,regression,Automated,TC-FI-0014,FAGLB03,REQ-FI-104,TC-FI-0014
+Test Case,FI_04_Automatic_Payment_Run_F110,,Design,SAP-Project\FI,SAP-Project\Sprint 14,regression,Automated,TC-FI-0015,F110,REQ-FI-121,TC-FI-0015
+Test Case,MM_04_Invoice_Verification_MIRO,,Design,SAP-Project\MM,SAP-Project\Sprint 14,regression,Automated,TC-MM-0024,MIRO,REQ-MM-214,TC-MM-0024
+Test Case,MM_06_Display_Stock_Overview_MMBE,,Design,SAP-Project\MM,SAP-Project\Sprint 14,regression,Automated,TC-MM-0026,MMBE,REQ-MM-218,TC-MM-0026
+Test Case,MM_07_Create_Material_Master_MM01,,Design,SAP-Project\MM,SAP-Project\Sprint 14,regression,Automated,TC-MM-0027,MM01,REQ-MM-222,TC-MM-0027
+Test Case,SD_02_Pricing_Condition_Check_VA02,,Design,SAP-Project\SD,SAP-Project\Sprint 14,regression,Automated,TC-SD-0032,VA02,REQ-SD-305,TC-SD-0032
+Test Case,SD_04_Create_Outbound_Delivery_VL01N,,Design,SAP-Project\SD,SAP-Project\Sprint 14,regression,Automated,TC-SD-0034,VL01N,REQ-SD-312,TC-SD-0034
+Test Case,SD_06_Create_Billing_Document_VF01,,Design,SAP-Project\SD,SAP-Project\Sprint 14,regression,Automated,TC-SD-0036,VF01,REQ-SD-318,TC-SD-0036
+Test Case,SD_07_Credit_Memo_Request_VA01,,Design,SAP-Project\SD,SAP-Project\Sprint 14,regression,Automated,TC-SD-0037,VA01,REQ-SD-320,TC-SD-0037
+Test Case,PP_02_Confirm_Production_Order_CO11N,,Design,SAP-Project\PP,SAP-Project\Sprint 14,regression,Automated,TC-PP-0042,CO11N,REQ-PP-405,TC-PP-0042
+Test Case,HCM_01_Hire_Employee_PA40,,Design,SAP-Project\HCM,SAP-Project\Sprint 14,regression,Automated,TC-HR-0051,PA40,REQ-HR-501,TC-HR-0051
+Test Case,FIO_03_Manage_Sales_Orders_Tile,,Design,SAP-Project\Fiori,SAP-Project\Sprint 14,regression,Automated,TC-FIO-0063,-,REQ-FIO-609,TC-FIO-0063
+Test Case,INT_01_IDoc_Outbound_ORDERS05,,Design,SAP-Project\Interfaces,SAP-Project\Sprint 14,regression,Automated,TC-INT-0071,WE19,REQ-INT-701,TC-INT-0071
+Test Case,INT_03_CPI_Interface_Sales_to_WMS,,Design,SAP-Project\Interfaces,SAP-Project\Sprint 14,regression,Not Automated,TC-INT-0073,-,,TC-INT-0073

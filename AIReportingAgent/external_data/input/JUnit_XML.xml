@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="SAP_S4_Regression_Nightly" tests="40" failures="8" errors="1" skipped="3" time="4470.8">
+  <testsuite name="Finance_Regression" tests="7" failures="1" errors="0" skipped="0" time="738.4" timestamp="2026-08-13T22:15:00" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0012_FI_01_Post_GL_Document_FB50" time="113.0"/>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0013_FI_02_Park_and_Post_Vendor_Invoice_FV60" time="88.0"/>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0014_FI_03_Display_GL_Balances_FAGLB03" time="83.4"/>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0015_FI_04_Automatic_Payment_Run_F110" time="41.0">
+      <failure message="Business exception: House bank determination failed after config transport." type="Business exception">Execute F110 proposal | expected=Payment proposal created actual=Message F0 073 sap_msg=F0 073(E) object=F110/Status transport=HZDK900184 defect=DEF-4483</failure>
+      <system-out>tcode=F110 req=REQ-FI-121 agent=TOSCA-DEX-AGENT03 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-FI-0015.png</system-out>
+    </testcase>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0016_FI_05_Customer_Incoming_Payment_F-28" time="153.0"/>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0017_FI_06_Asset_Acquisition_F-90" time="142.5"/>
+    <testcase classname="FI.Finance_Regression" name="TC-FI-0018_FI_07_Month_End_Accruals_FBS1" time="117.5"/>
+  </testsuite>
+  <testsuite name="Procurement_Regression" tests="7" failures="0" errors="0" skipped="2" time="663.4" timestamp="2026-08-13T22:27:38" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0021_MM_01_Create_Purchase_Requisition_ME51N" time="129.1"/>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0022_MM_02_Create_Purchase_Order_ME21N" time="123.1"/>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0023_MM_03_Goods_Receipt_MIGO" time="200.9"/>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0024_MM_04_Invoice_Verification_MIRO" time="81.8"/>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0025_MM_05_Release_Purchase_Order_ME29N" time="122.4"/>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0026_MM_06_Display_Stock_Overview_MMBE" time="0.0">
+      <skipped message="Not executed"/>
+      <system-out>tcode=MMBE req=REQ-MM-218 agent=TOSCA-DEX-AGENT03 retries=0 screenshot=</system-out>
+    </testcase>
+    <testcase classname="MM.Procurement_Regression" name="TC-MM-0027_MM_07_Create_Material_Master_MM01" time="6.1">
+      <skipped message="Blocked - depends on FI config transport HZDK900184 not fully imported."/>
+      <system-out>tcode=MM01 req=REQ-MM-222 agent=TOSCA-DEX-AGENT03 retries=0 screenshot=</system-out>
+    </testcase>
+  </testsuite>
+  <testsuite name="OrderToCash_Regression" tests="8" failures="3" errors="1" skipped="0" time="1050.5" timestamp="2026-08-13T22:39:05" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0031_SD_01_Create_Sales_Order_VA01" time="183.7"/>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0032_SD_02_Pricing_Condition_Check_VA02" time="180.4">
+      <failure message="Verification failed: Pricing condition ZPR0 returned higher value after config import." type="Verification failed">Verify NetValue | expected=12,450.00 actual=12,510.00 sap_msg=V1 249(E) object=VA02/Overview/NetValue transport=HZDK900184 defect=DEF-4482</failure>
+      <system-out>tcode=VA02 req=REQ-SD-305 agent=TOSCA-DEX-AGENT02 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-SD-0032.png</system-out>
+    </testcase>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0033_SD_03_Availability_Check_ATP_CO09" time="135.4"/>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0034_SD_04_Create_Outbound_Delivery_VL01N" time="198.3">
+      <failure message="Element not found: Screen control shifted after Fiori/GUI patch; locator drift." type="Element not found">Enter Delivery Date | expected=Field editable actual=Object 'DeliveryDate' not found (30s) sap_msg=-(-) object=VL01N/Header/DeliveryDate transport=- defect=</failure>
+      <system-out>tcode=VL01N req=REQ-SD-312 agent=TOSCA-DEX-AGENT01 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-SD-0034.png</system-out>
+    </testcase>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0035_SD_05_Post_Goods_Issue_VL02N" time="184.7"/>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0036_SD_06_Create_Billing_Document_VF01" time="92.0">
+      <failure message="Verification failed: Billing inherits pricing mismatch from ZPR0 condition." type="Verification failed">Verify Billing NetValue | expected=12,450.00 actual=12,510.00 sap_msg=V1 249(E) object=VF01/Item/NetValue transport=HZDK900184 defect=DEF-4482</failure>
+      <system-out>tcode=VF01 req=REQ-SD-318 agent=TOSCA-DEX-AGENT02 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-SD-0036.png</system-out>
+    </testcase>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0037_SD_07_Credit_Memo_Request_VA01" time="23.3">
+      <error message="TCShell/AOI error: unexpected dialog 'Express document update was terminated' - SAP GUI session reset." type="ExecutionError">SAP GUI session reset on VA01/Update</error>
+      <system-out>tcode=VA01 req=REQ-SD-320 agent=TOSCA-DEX-AGENT03 retries=1 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-SD-0037.png</system-out>
+    </testcase>
+    <testcase classname="SD.OrderToCash_Regression" name="TC-SD-0038_SD_08_Display_Customer_Invoice_VF03" time="52.7"/>
+  </testsuite>
+  <testsuite name="Production_Regression" tests="4" failures="1" errors="0" skipped="0" time="579.6" timestamp="2026-08-13T22:57:06" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="PP.Production_Regression" name="TC-PP-0041_PP_01_Create_Production_Order_CO01" time="159.1"/>
+    <testcase classname="PP.Production_Regression" name="TC-PP-0042_PP_02_Confirm_Production_Order_CO11N" time="176.3">
+      <failure message="Timeout: Intermittent enqueue lock on order; passes on retry (flaky)." type="Timeout">Confirm order CO11N | expected=Confirmation posted actual=No response 60s sap_msg=-(-) object=CO11N/Confirm transport=- defect=</failure>
+      <system-out>tcode=CO11N req=REQ-PP-405 agent=TOSCA-DEX-AGENT03 retries=1 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-PP-0042.png</system-out>
+    </testcase>
+    <testcase classname="PP.Production_Regression" name="TC-PP-0043_PP_03_MRP_Run_MD01" time="127.7"/>
+    <testcase classname="PP.Production_Regression" name="TC-PP-0044_PP_04_Goods_Issue_to_Order_MB1A" time="116.5"/>
+  </testsuite>
+  <testsuite name="Payroll_Regression" tests="4" failures="0" errors="0" skipped="1" time="525.7" timestamp="2026-08-13T23:06:56" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="HCM.Payroll_Regression" name="TC-HR-0051_HCM_01_Hire_Employee_PA40" time="8.8">
+      <skipped message="Blocked - prerequisite master data (org unit) not created; upstream TC failed."/>
+      <system-out>tcode=PA40 req=REQ-HR-501 agent=TOSCA-DEX-AGENT01 retries=0 screenshot=</system-out>
+    </testcase>
+    <testcase classname="HCM.Payroll_Regression" name="TC-HR-0052_HCM_02_Maintain_Master_Data_PA30" time="209.1"/>
+    <testcase classname="HCM.Payroll_Regression" name="TC-HR-0053_HCM_03_Run_Payroll_Simulation_PC00" time="186.6"/>
+    <testcase classname="HCM.Payroll_Regression" name="TC-HR-0054_HCM_04_Time_Evaluation_PT60" time="121.2"/>
+  </testsuite>
+  <testsuite name="Fiori_Smoke" tests="5" failures="1" errors="0" skipped="0" time="476.3" timestamp="2026-08-13T23:15:52" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="Fiori.Fiori_Smoke" name="TC-FIO-0061_FIO_01_Launchpad_Login_SSO" time="46.6"/>
+    <testcase classname="Fiori.Fiori_Smoke" name="TC-FIO-0062_FIO_02_My_Inbox_Approve_PO" time="83.0"/>
+    <testcase classname="Fiori.Fiori_Smoke" name="TC-FIO-0063_FIO_03_Manage_Sales_Orders_Tile" time="124.7">
+      <failure message="Element not found: Fiori UI patch changed control id; steering object not resolved." type="Element not found">Open Manage Sales Orders tile | expected=Tile loads &lt; 5s actual=OData 500 / tile error sap_msg=-(-) object=ManageSalesOrders/Tile transport=- defect=</failure>
+      <system-out>tcode=- req=REQ-FIO-609 agent=TOSCA-DEX-AGENT01 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-FIO-0063.png</system-out>
+    </testcase>
+    <testcase classname="Fiori.Fiori_Smoke" name="TC-FIO-0064_FIO_04_Track_Purchase_Order_App" time="52.4"/>
+    <testcase classname="Fiori.Fiori_Smoke" name="TC-FIO-0065_FIO_05_Bank_Statement_Upload" time="169.6"/>
+  </testsuite>
+  <testsuite name="Interface_E2E" tests="5" failures="2" errors="0" skipped="0" time="436.9" timestamp="2026-08-13T23:24:01" hostname="QAS-320">
+    <properties>
+      <property name="tosca.version" value="16.0 Patch 6"/>
+      <property name="sap.system" value="QAS-320"/>
+      <property name="sap.client" value="320"/>
+      <property name="sap.build" value="S4_2023_FPS02_b3392"/>
+      <property name="run.id" value="EXR-20260813-2215"/>
+    </properties>
+    <testcase classname="CrossApp.Interface_E2E" name="TC-INT-0071_INT_01_IDoc_Outbound_ORDERS05" time="109.0">
+      <failure message="Interface error: Segment E1EDK01 missing currency; app doc not posted." type="Interface error">Verify IDoc status | expected=Status 53 (posted) actual=Status 51 sap_msg=E0 51(E) object=ORDERS05/E1EDK01 transport=- defect=DEF-4471</failure>
+      <system-out>tcode=WE19 req=REQ-INT-701 agent=TOSCA-DEX-AGENT02 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-INT-0071.png</system-out>
+    </testcase>
+    <testcase classname="CrossApp.Interface_E2E" name="TC-INT-0072_INT_02_IDoc_Inbound_INVOIC02" time="115.9"/>
+    <testcase classname="CrossApp.Interface_E2E" name="TC-INT-0073_INT_03_CPI_Interface_Sales_to_WMS" time="37.5">
+      <failure message="Interface error: WMS endpoint returned Bad Gateway during replication." type="Interface error">Call CPI iFlow | expected=HTTP 200 from WMS actual=HTTP 502 sap_msg=-(-) object=CPI/Sales_to_WMS transport=- defect=</failure>
+      <system-out>tcode=- req=REQ-INT-709 agent=TOSCA-DEX-AGENT02 retries=0 screenshot=\\tosca-artifacts\EXR-20260813-2215\TC-INT-0073.png</system-out>
+    </testcase>
+    <testcase classname="CrossApp.Interface_E2E" name="TC-INT-0074_INT_04_Bank_Payment_File_MT940" time="35.0"/>
+    <testcase classname="CrossApp.Interface_E2E" name="TC-INT-0075_INT_05_Master_Data_Replication_ALE" time="139.5"/>
+  </testsuite>
+</testsuites>

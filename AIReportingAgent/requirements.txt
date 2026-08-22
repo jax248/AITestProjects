@@ -1,0 +1,7 @@
+pydantic-ai-slim[mcp,google]
+pydantic
+python-dotenv
+pyyaml
+rich
+
+openpyxl>=3.1

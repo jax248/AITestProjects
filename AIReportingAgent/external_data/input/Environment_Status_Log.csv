@@ -1,0 +1,10 @@
+Environment,Date,Available,Ready_By_AEST,Downtime_Window,Downtime_Min,Reason
+QAS-320,2026-08-11,Yes,19:45,,0,
+QAS-320,2026-08-12,Yes,19:55,,0,
+QAS-320,2026-08-13,Partial,21:20,20:10-20:55,45,HANA restart after transport HZDK900184 import
+QAS-320,2026-08-14,Yes,19:50,,0,
+DEV-310,2026-08-11,Yes,18:30,,0,
+DEV-310,2026-08-12,No,-,full day,480,Refresh from PRD in progress
+DEV-310,2026-08-13,Yes,18:40,,0,
+PPE-330,2026-08-13,Yes,20:00,,0,
+PPE-330,2026-08-14,Partial,21:05,19:30-20:15,45,Gateway/Fiori patch FLP 1.120 deployment

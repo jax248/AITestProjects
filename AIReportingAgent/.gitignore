@@ -1,0 +1,16 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated output
+output/*.csv
+output/*.json
+!output/.gitkeep
+
+# Editor
+.vscode/settings.json

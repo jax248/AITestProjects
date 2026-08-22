@@ -1,0 +1,58 @@
+# Non-secret settings. GEMINI_API_KEY and ADO_PAT live in .env, NOT here.
+
+gemini:
+  # Plain Gemini model name - no provider prefix. Passed directly to GoogleModel.
+  # gemini-3.6-flash is GA (not preview) and free-tier eligible as of Aug 2026.
+  model: "gemini-3.6-flash"
+  temperature: 0.3
+
+ado:
+  # The part of your ADO URL after https://dev.azure.com/
+  organization: "your-org-name"
+  # SAP Project's work item project name (as it appears in ADO), e.g. "SAP-Project"
+  project: "SAP-Project"
+  # Only load the MCP tool domains we actually need.
+  # work-items is required for wit_* tools (WIQL queries, work item fetch) -
+  # this is a SEPARATE domain from core, not included in it.
+  domains:
+    - "core"
+    - "work-items"
+
+  # Custom field reference names for the SAP-specific bug fields (SAP
+  # Transaction / SAP Message / Transport ID). These are NOT standard ADO
+  # fields - they only exist if your project's Bug work item type was
+  # customised with them (e.g. via the process template or a field
+  # extension). Placeholder reference names below - confirm the real ones
+  # for your project with a `wit_work_item get` call on a known bug and
+  # inspect its full `fields` dict, then update these three lines.
+  sap_transaction_field: "Custom.SAPTransaction"
+  sap_message_field: "Custom.SAPMessage"
+  sap_transport_field: "Custom.TransportID"
+  # Also a custom field (Test Case work item type) - confirm the real
+  # reference name the same way as the SAP fields above.
+  automation_status_field: "Custom.AutomationStatus"
+  # Custom field on the Test Case work item that stores the Tosca `tcid`
+  # (e.g. "TC-SD-0032") used in Detailed_execution_results.csv. Required
+  # for the ADO Data Validation flow's R5 check to join a bug's linked
+  # test case to its Tosca execution history - without it, ADO work item
+  # IDs and Tosca tcids are two unrelated ID spaces and R5 will simply
+  # find nothing to flag rather than silently matching wrong.
+  tosca_tcid_field: "Custom.ToscaTestCaseId"
+
+mcp:
+  command: "npx"
+  args:
+    - "-y"
+    - "@azure-devops/mcp"
+
+app:
+  output_dir: "output"
+  # Local Tosca/execution artefacts and the SLA rulebook have no ADO
+  # equivalent (they're not work items), so they're read from disk here
+  # rather than fetched via MCP. See external_data/loader.py.
+  external_data_dir: "external_data/input"
+  # Business-day staleness threshold used by the ADO Data Validation flow (R6).
+  staleness_business_days: 5
+  # Consecutive-pass threshold used by the ADO Data Validation flow (R5) to
+  # flag a bug that's still open despite its linked test now passing.
+  consecutive_passes_for_r5: 2
