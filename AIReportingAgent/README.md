@@ -61,39 +61,38 @@ cp .env.example .env        # fill in GEMINI_API_KEY and ADO_PAT
 
 Edit `config.yaml`:
 - `ado.organization` - your ADO org name (the part after `dev.azure.com/`)
-- `ado.sap_transaction_field` / `sap_message_field` / `sap_transport_field` /
-  `automation_status_field` / `tosca_tcid_field` - see "Custom field names"
-  below, **these are placeholders and will not work unedited**
 
-There's no `ado.project` setting to fill in - Argus asks you to pick a
-project right after you choose a menu option that needs one. Nothing about
-which project gets used is ever hardcoded.
+That's the only setting to fill in. There's no `ado.project` setting either
+- Argus asks you to pick a project right after you choose a menu option that
+needs one. Nothing about which project gets used is ever hardcoded, and
+there are no custom-field reference names to configure or verify - see
+"SAP/automation/Tosca fields are tags, not custom fields" below.
 
 ```bash
 python main.py
 ```
 
-## Custom field names — verify before running (important)
+## SAP/automation/Tosca fields are tags, not custom fields
 
 SAP Transaction, SAP Message, Transport ID, Automation Status, and the
-Tosca-tcid mapping are **not standard ADO fields**. They only exist if your
-project's Bug/Test Case work item types were customised with them. The
-reference names in `config.yaml` are placeholders and need to be confirmed
-against your real project, the same way the baseline context doc insists on
-verifying MCP tool schemas rather than trusting docs:
+Tosca-tcid mapping are **not real ADO fields** - by design, to avoid any ADO
+process customisation (adding real custom fields requires an Inherited
+process, which not every project has). Instead they're encoded as
+`prefix:value` tokens in the standard `System.Tags` field, e.g. a bug tagged
+`pricing;sap-txn:VA02;sap-msg:V1 249;transport:HZDK900184`.
 
-1. Run `python debug_list_tools.py wit_work_item` to confirm the tool name/
-   shape is what's expected.
-2. Fetch one known bug directly (e.g. via a small ad-hoc script calling
-   `agents.ado_actions_agent.get_work_item_details` or a raw `wit_work_item`
-   `get` call with `"fields": []` to get everything back) and inspect the
-   full `fields` dict for the real custom field reference names.
-3. Update the five `*_field` entries in `config.yaml` to match.
+`TAG_PREFIXES` near the top of `agents/ado_actions_agent.py` is the single
+source of truth for the 5 prefixes (`sap-txn:`, `sap-msg:`, `transport:`,
+`automation:`, `tosca-tcid:`) and `_parse_tag()` does the parsing. If your
+project tags things differently, there's nothing to reconfigure - just tag
+your real bugs/test cases with these exact prefixes (or edit
+`TAG_PREFIXES` to match your own convention, in which case also update
+`ado_import/import_ado.ps1`'s `Merge-Tags` calls to match).
 
-If a field name is wrong, that field just comes back `None` for every
-bug/test case - it won't crash, but R10 (SAP key completeness), R5/R8, and
-the triage flow's SAP-key clustering will silently find nothing. If Flow 1
-or Flow 4 report suspiciously few/zero results, check this first.
+If a bug/test case isn't tagged this way, that field just comes back `None`
+- it won't crash, but R10 (SAP key completeness), R5/R8, and the triage
+flow's SAP-key clustering will silently find nothing for it. If Flow 1 or
+Flow 4 report suspiciously few/zero results, check tagging first.
 
 ## Known extension points (unconfirmed against a live server)
 
@@ -108,7 +107,7 @@ over:
   R2/R3/R7/R9 (Flow 4) and the "missing link" signal will show 0 exceptions
   even where real ones exist. Verify with `debug_list_tools.py` /  a raw
   `get` call before trusting these four rules' results.
-- **R5's ADO<->Tosca join** - needs `ado.tosca_tcid_field` populated on
+- **R5's ADO<->Tosca join** - needs the `tosca-tcid:` tag populated on
   every in-scope Test Case work item with its Tosca `tcid` (e.g.
   `TC-SD-0032`). Without it, R5 simply finds nothing to flag rather than
   guessing at a mapping.
@@ -118,14 +117,10 @@ over:
 
 ## Loading the sample bugs/test cases into a real ADO project
 
-Bugs and test cases are now fetched **live from ADO**, not read from CSV.
-If you want to test Argus against the original sample dataset
-(`ADO_Bugs_Seed.csv`, `ADO_TestCases_and_Requirements.csv` from the earlier
-prototype), those need to actually exist as work items in your ADO project
-first, with the custom SAP/automation/Tosca-tcid fields populated. Use an
-`import_ado.ps1`-style script (Azure CLI `az boards`) to load them - see the
-earlier CSV-based prototype's `input/import_ado.ps1` for a starting stub;
-it will need the same field-name updates as above.
+Bugs and test cases are fetched **live from ADO**, not read from CSV. A full
+demo dataset (14 requirements, 14 test cases, 18 bugs, deliberately messy)
+plus a real (not stub) `import_ado.ps1` that loads it and tags it correctly
+is in the separate `ado_import/` package - see `ado_import/README.md`.
 
 ## Project layout
 
@@ -133,7 +128,8 @@ it will need the same field-name updates as above.
 argus/
 ├── main.py                        # CLI entrypoint, MCP readiness check, Rich menu loop
 ├── config.py / config.yaml         # settings - copied from baseline, extended with
-│                                     # the 5 custom field names (no ado.project - see below)
+│                                     # ado.domains only (no ado.project, no custom
+│                                     # field names - see README sections above)
 ├── .env.example                     # GEMINI_API_KEY + ADO_PAT template
 ├── debug_list_tools.py               # verify live MCP tool schemas before trusting any of the above
 ├── ado_mcp/

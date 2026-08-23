@@ -5,42 +5,56 @@ bugs - deliberately messy: duplicates, a stale item, a missing-field item, a
 resolved-without-reason item, a mismatched area path, etc.) into a real
 Azure DevOps project so you can run Argus against it end-to-end.
 
+**No ADO process customisation needed.** SAP Transaction, SAP Message,
+Transport ID, Automation Status, and Tosca Test Case ID are encoded as
+`prefix:value` tokens in the standard `System.Tags` field rather than real
+custom fields - so there's no Inherited-process detour, no field creation,
+nothing to set up on the ADO side at all beyond having a project.
+
 ## Files
 
 | File | What it is |
 |---|---|
 | `ADO_Import_TestCases_and_Requirements.csv` | 14 User Story rows + 14 Test Case rows |
 | `ADO_Import_Bugs.csv` | 18 Bug rows |
-| `import_ado.ps1` | Azure CLI script that creates all 46 work items and wires the links Argus's flows expect |
+| `import_ado.ps1` | Azure CLI script that creates all 46 work items, folds the 5 values into each item's Tags, and wires the links Argus's flows expect |
 
 ## 1. Create an Azure DevOps project
 
-Any empty project works. Note its name and your org URL
+Any empty project works, on whatever process template it defaults to
+(Basic/Agile/Scrum/CMMI/Inherited - doesn't matter, since nothing here
+touches process customisation). Note its name and your org URL
 (`https://dev.azure.com/<org>`).
 
-## 2. Set up the 5 custom fields (manual, one-time)
+## 2. The tag convention
 
-These aren't standard ADO fields, so they need to be added to the process
-your project uses (Organization Settings -> Process -> your process ->
-[Bug or Test Case] -> New Field). **This only works on an Inherited
-process** - if your project uses Basic/Agile/Scrum/CMMI directly, first
-create an Inherited process from it (Organization Settings -> Process ->
-your system process -> "..." -> Create inherited process) and switch your
-project to use it.
+Each CSV still has separate `SAP Transaction` / `SAP Message` / `Transport
+ID` / `Automation Status` / `Tosca Test Case ID` columns for readability -
+`import_ado.ps1` merges them into each work item's `System.Tags` at import
+time, alongside whatever ordinary tags are already there (`regression`,
+`flaky`, etc.):
 
-| Field label (your choice) | Reference name (must match exactly) | Type | On work item type |
-|---|---|---|---|
-| SAP Transaction | `Custom.SAPTransaction` | Text (single line) | Bug |
-| SAP Message | `Custom.SAPMessage` | Text (single line) | Bug |
-| Transport ID | `Custom.TransportID` | Text (single line) | Bug |
-| Automation Status | `Custom.AutomationStatus` | Text (single line) or Picklist (`Automated`/`Not Automated`/`In Progress`) | Test Case |
-| Tosca Test Case ID | `Custom.ToscaTestCaseId` | Text (single line) | Test Case |
+| CSV column | Tag token | On |
+|---|---|---|
+| SAP Transaction | `sap-txn:VA02` | Bug |
+| SAP Message | `sap-msg:V1 249` | Bug |
+| Transport ID | `transport:HZDK900184` | Bug |
+| Automation Status | `automation:Automated` | Test Case |
+| Tosca Test Case ID | `tosca-tcid:TC-SD-0032` | Test Case |
 
-The **reference name** column is what has to match `config.yaml`'s
-`ado.sap_transaction_field` etc. exactly - ADO auto-generates a reference
-name from the label you type (usually `Custom.<LabelWithNoSpaces>`), but
-always check the actual generated value in the field's settings page rather
-than assuming.
+So a bug ends up with e.g. `Tags = "pricing;zpr0;sap-txn:VA02;sap-msg:V1
+249;transport:HZDK900184"`. Argus parses these back out on read - see
+`TAG_PREFIXES` and `_parse_tag()` near the top of
+`agents/ado_actions_agent.py`. If you ever want to change a prefix, change
+it in both places (this script and that file) - they have to agree.
+
+If you'd rather use real typed custom fields instead of tags (e.g. so
+SAP Transaction shows up as its own filterable column in ADO queries), that
+still works - just add the 5 fields to an Inherited process as before, edit
+`import_ado.ps1`'s two `Merge-Tags` calls to set discrete field args
+instead, and add the field names back to `TAG_PREFIXES`'/parsing logic in
+`ado_actions_agent.py`. Not covered step-by-step here since the whole point
+of the tag approach was avoiding that setup.
 
 ## 3. Run the import script
 
@@ -52,35 +66,48 @@ az devops login --organization https://dev.azure.com/<your-org>
 ./import_ado.ps1 -Organization "https://dev.azure.com/<your-org>" -Project "<your-project>"
 ```
 
+When started without `-ImportType`, the script displays a menu:
+`1` User Stories, `2` Test Cases, `3` Bugs, or `4` Import All. To skip the
+menu, use `-ImportType UserStories`, `-ImportType TestCases`,
+`-ImportType Bugs`, or `-ImportType All`. Links are created when using
+`Import All`. A Bugs-only run also attempts to link to work items already in
+the project by matching their CSV titles.
+
+Before adding a relation, the script checks the source work item and skips the
+link when the same target and relation already exist. This makes reruns
+idempotent for both work items and links. Existing duplicate links are not
+removed automatically.
+
+Bugs are created in the project's initial `New` state, then transitioned
+through the workflow to the CSV state (`Active`, `Resolved`, or `Closed`) after
+creation. `Resolved Reason` is applied only after reaching `Resolved` or
+`Closed`, avoiding Azure DevOps validation errors. Before creating any work
+item, the script checks for an existing item with the same title and skips it,
+so reruns do not create duplicate User Stories, Test Cases, or Bugs.
+
 Run it with **PowerShell 7.3+** (`pwsh`), not Windows PowerShell 5.1 - older
 versions have known issues passing values with embedded spaces/commas/quotes
 (several bug Titles and Repro Steps here have both) through to a native
 command like `az.exe`, and rows can come through mangled.
 
-If you changed any of the 5 custom field reference names from the defaults
-above, pass them too, e.g. `-SapTransactionField "Custom.SAP_Txn"`.
-
 The script prints one `[create]`/`[link]` line per work item/link as it
 goes (46 creates + ~50 links). Takes a minute or two.
 
-### If `--bypass-rules` fails with a permission error
+### Imported dates
 
-The script uses `--bypass-rules` on every create so that the CSV's
-`Created Date`/`Changed Date` values (deliberately a week-plus old, to make
-the staleness/ageing demos fire) actually stick instead of being overwritten
-with the real import time. This needs "Bypass rules on work item updates"
-permission. If you don't have it and can't grant it, drop `--bypass-rules`
-from the script - the import still works, just every bug will show as
-freshly created, so R6 (staleness, Flow 4) and defect-ageing alerts
-(Flow 5) won't have anything to flag. Everything else in the demo is
+The current Azure DevOps CLI does not expose the REST API's `bypassRules`
+option on `az boards work-item create`. Azure DevOps may therefore overwrite
+the CSV's `Created Date`/`Changed Date` values with the import time. The import
+still works, but R6 (staleness, Flow 4) and defect-ageing alerts (Flow 5) may
+not fire for freshly imported items. Everything else in the demo is
 unaffected.
 
 ## 4. Point Argus at it
 
-Nothing else to configure - `config.yaml`'s `ado.organization` and the 5
-field names, plus `.env`'s `ADO_PAT`, are all Argus needs. Run
-`python main.py`, pick the project you just created when prompted, and any
-of options 1/3/4/5.
+Nothing to configure beyond `config.yaml`'s `ado.organization` and `.env`'s
+`ADO_PAT` - there are no field names to fill in anymore. Run `python
+main.py`, pick the project you just created when prompted, and any of
+options 1/3/4/5.
 
 ## What the demo data is designed to surface
 

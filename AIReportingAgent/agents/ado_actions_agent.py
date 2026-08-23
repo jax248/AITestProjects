@@ -19,11 +19,15 @@ list_projects() at startup, has the user pick one, and threads that choice
 through to every flow so nothing about which ADO project is used is ever
 hardcoded.
 
-SAP-specific custom fields (SAP Transaction/Message/Transport ID) are NOT
-standard ADO fields - their reference names are read from
-config.yaml -> ado.sap_*_field and MUST be confirmed against your project's
-real custom field names (inspect a `wit_work_item get` response's full
-`fields` dict, or check Project Settings -> Process -> Bug work item type).
+SAP Transaction / SAP Message / Transport ID / Automation Status / Tosca
+Test Case ID are NOT real ADO custom fields - by design, to avoid any ADO
+process customisation. They're encoded as "prefix:value" tokens in the
+standard System.Tags field (see TAG_PREFIXES + _parse_tag() below), the same
+field already used for ordinary tags like "regression" or "flaky". A bug
+tagged "regression;sap-txn:VA02;sap-msg:V1 249;transport:HZDK900184" parses
+to sap_transaction="VA02", sap_message="V1 249", sap_transport="HZDK900184".
+See ado_import/README.md for the full convention and import_ado.ps1 for how
+the demo data is tagged this way.
 
 Work item RELATIONS (links to a test case / requirement / duplicate) are not
 in the confirmed tool schema in the baseline context doc - only the `fields`
@@ -35,7 +39,6 @@ with relations before relying on it.
 """
 from typing import List, Optional
 
-from config import settings
 from ado_mcp.raw_tools import call_ado_tool, extract_list
 from models.ado_common import (
     BugInfo,
@@ -68,6 +71,32 @@ TEST_CASE_FIELDS = [
     "System.AreaPath",
     "System.Tags",
 ]
+
+# The tag-prefix convention used in place of real custom fields. Both sides
+# (this parser and import_ado.ps1's tag-builder) must agree on these - if you
+# change one, change the other. Tags are semicolon-separated in ADO; each
+# tagged value here is "prefix:value" where value may itself contain spaces
+# (e.g. "sap-msg:V1 249" is fine) but not a semicolon.
+TAG_PREFIXES = {
+    "sap_transaction": "sap-txn:",
+    "sap_message": "sap-msg:",
+    "sap_transport": "transport:",
+    "automation_status": "automation:",
+    "tosca_tcid": "tosca-tcid:",
+}
+
+
+def _parse_tag(tags: Optional[str], prefix: str) -> Optional[str]:
+    """Pulls the value out of a "prefix:value" token in a semicolon-separated
+    ADO Tags string. Returns None if no token with that prefix is present."""
+    if not tags:
+        return None
+    for token in tags.split(";"):
+        token = token.strip()
+        if token.lower().startswith(prefix.lower()):
+            return token[len(prefix):].strip() or None
+    return None
+
 
 async def list_projects() -> ProjectList:
     payload = await call_ado_tool("core_list_projects", {})
@@ -150,13 +179,8 @@ async def list_user_stories(project: str) -> UserStoryList:
 
 
 async def list_bugs(project: str) -> BugList:
-    fields = BUG_FIELDS + [
-        settings.ado.sap_transaction_field,
-        settings.ado.sap_message_field,
-        settings.ado.sap_transport_field,
-    ]
     ids = await _wiql_ids(project, "Bug")
-    items = await _get_batch(project, ids, fields)
+    items = await _get_batch(project, ids, BUG_FIELDS)
 
     bugs = []
     for item in items:
@@ -167,6 +191,7 @@ async def list_bugs(project: str) -> BugList:
             continue
         assigned = f.get("System.AssignedTo")
         assigned_name = assigned.get("displayName") if isinstance(assigned, dict) else assigned
+        tags = f.get("System.Tags")
         bugs.append(BugInfo(
             id=str(item_id),
             title=str(title),
@@ -174,14 +199,14 @@ async def list_bugs(project: str) -> BugList:
             severity=f.get("Microsoft.VSTS.Common.Severity"),
             assigned_to=assigned_name,
             area_path=f.get("System.AreaPath"),
-            tags=f.get("System.Tags"),
+            tags=tags,
             created_date=f.get("System.CreatedDate"),
             changed_date=f.get("System.ChangedDate"),
             resolved_reason=f.get("Microsoft.VSTS.Common.ResolvedReason"),
             repro_steps=f.get("Microsoft.VSTS.TCM.ReproSteps"),
-            sap_transaction=f.get(settings.ado.sap_transaction_field),
-            sap_message=f.get(settings.ado.sap_message_field),
-            sap_transport=f.get(settings.ado.sap_transport_field),
+            sap_transaction=_parse_tag(tags, TAG_PREFIXES["sap_transaction"]),
+            sap_message=_parse_tag(tags, TAG_PREFIXES["sap_message"]),
+            sap_transport=_parse_tag(tags, TAG_PREFIXES["sap_transport"]),
             linked_test_case_id=_extract_linked_id(item, "related"),
             linked_requirement_id=_extract_linked_id(item, "hierarchy"),
             duplicate_of_id=_extract_linked_id(item, "duplicate"),
@@ -190,9 +215,8 @@ async def list_bugs(project: str) -> BugList:
 
 
 async def list_test_cases(project: str) -> TestCaseList:
-    fields = TEST_CASE_FIELDS + [settings.ado.automation_status_field, settings.ado.tosca_tcid_field]
     ids = await _wiql_ids(project, "Test Case")
-    items = await _get_batch(project, ids, fields)
+    items = await _get_batch(project, ids, TEST_CASE_FIELDS)
 
     test_cases = []
     for item in items:
@@ -201,15 +225,16 @@ async def list_test_cases(project: str) -> TestCaseList:
         title = f.get("System.Title")
         if item_id is None or not title:
             continue
+        tags = f.get("System.Tags")
         test_cases.append(TestCaseInfo(
             id=str(item_id),
             title=str(title),
             state=f.get("System.State"),
             area_path=f.get("System.AreaPath"),
-            tags=f.get("System.Tags"),
-            automation_status=f.get(settings.ado.automation_status_field),
+            tags=tags,
+            automation_status=_parse_tag(tags, TAG_PREFIXES["automation_status"]),
             linked_requirement_id=_extract_linked_id(item, "test"),
-            tosca_tcid=f.get(settings.ado.tosca_tcid_field),
+            tosca_tcid=_parse_tag(tags, TAG_PREFIXES["tosca_tcid"]),
         ))
     return TestCaseList(test_cases=test_cases)
 

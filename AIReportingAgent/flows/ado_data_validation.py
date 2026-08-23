@@ -71,10 +71,11 @@ def check_r4_resolution_completeness(bugs):
 
 def check_r5_state_vs_test_result(bugs, test_cases, detailed_rows, min_consecutive_passes):
     """Joins bug -> linked ADO test case -> that test case's Tosca tcid
-    (Custom.ToscaTestCaseId, config: ado.tosca_tcid_field) -> execution
-    history. Without that field populated on the ADO test case, there's no
-    reliable way to connect an ADO work item ID to a Tosca tcid like
-    "TC-SD-0032", so those bugs are silently skipped rather than guessed at."""
+    (parsed from its System.Tags "tosca-tcid:" token, see TAG_PREFIXES in
+    agents/ado_actions_agent.py) -> execution history. Without that tag on
+    the ADO test case, there's no reliable way to connect an ADO work item ID
+    to a Tosca tcid like "TC-SD-0032", so those bugs are silently skipped
+    rather than guessed at."""
     exceptions = []
     tc_by_id = {t.id: t for t in test_cases}
     history = defaultdict(list)

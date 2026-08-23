@@ -38,16 +38,15 @@ class AdoConfig(BaseModel):
     # main.py fetches the live project list via ado_actions_agent.list_projects()
     # at startup and has the user pick one; every flow receives that choice
     # as a parameter instead of reading a config default.
+    #
+    # No custom-field settings here either. SAP Transaction/SAP Message/
+    # Transport ID/Automation Status/Tosca Test Case ID are all encoded as
+    # "prefix:value" tokens in the standard System.Tags field instead of real
+    # custom fields - see TAG_PREFIXES in agents/ado_actions_agent.py. This
+    # avoids any ADO process customisation (no Inherited process needed) at
+    # the cost of those 5 values not being natively queryable/filterable in
+    # ADO's own UI the way a typed field would be.
     domains: List[str] = Field(default_factory=lambda: ["core", "test-plans"])
-    sap_transaction_field: str = "Custom.SAPTransaction"
-    sap_message_field: str = "Custom.SAPMessage"
-    sap_transport_field: str = "Custom.TransportID"
-    automation_status_field: str = "Custom.AutomationStatus"
-    # Custom field on the Test Case work item that stores the Tosca `tcid`
-    # (e.g. "TC-SD-0032") used in Detailed_execution_results.csv. Without
-    # this, ADO work item IDs and Tosca test case IDs are two unrelated ID
-    # spaces and R5 (state vs test-result consistency) can't join them.
-    tosca_tcid_field: str = "Custom.ToscaTestCaseId"
     pat: str = Field(default_factory=lambda: os.getenv("ADO_PAT", ""))
 
     @field_validator("organization")

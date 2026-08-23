@@ -34,7 +34,8 @@ class WorkItemDetails(BaseModel):
 
 class BugInfo(BaseModel):
     """One ADO Bug work item, with the standard fields plus the project's
-    SAP-specific custom fields (see config.yaml ado.sap_*_field)."""
+    SAP-specific fields (parsed from System.Tags - see TAG_PREFIXES in
+    agents/ado_actions_agent.py, not real ADO custom fields)."""
     id: str
     title: str
     state: str

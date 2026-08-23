@@ -14,26 +14,15 @@ ado:
     - "core"
     - "work-items"
 
-  # Custom field reference names for the SAP-specific bug fields (SAP
-  # Transaction / SAP Message / Transport ID). These are NOT standard ADO
-  # fields - they only exist if your project's Bug work item type was
-  # customised with them (e.g. via the process template or a field
-  # extension). Placeholder reference names below - confirm the real ones
-  # for your project with a `wit_work_item get` call on a known bug and
-  # inspect its full `fields` dict, then update these three lines.
-  sap_transaction_field: "Custom.SAPTransaction"
-  sap_message_field: "Custom.SAPMessage"
-  sap_transport_field: "Custom.TransportID"
-  # Also a custom field (Test Case work item type) - confirm the real
-  # reference name the same way as the SAP fields above.
-  automation_status_field: "Custom.AutomationStatus"
-  # Custom field on the Test Case work item that stores the Tosca `tcid`
-  # (e.g. "TC-SD-0032") used in Detailed_execution_results.csv. Required
-  # for the ADO Data Validation flow's R5 check to join a bug's linked
-  # test case to its Tosca execution history - without it, ADO work item
-  # IDs and Tosca tcids are two unrelated ID spaces and R5 will simply
-  # find nothing to flag rather than silently matching wrong.
-  tosca_tcid_field: "Custom.ToscaTestCaseId"
+  # No custom-field settings here. SAP Transaction / SAP Message / Transport
+  # ID / Automation Status / Tosca Test Case ID are all encoded as
+  # "prefix:value" tokens in the standard System.Tags field, not real ADO
+  # custom fields - see TAG_PREFIXES near the top of
+  # agents/ado_actions_agent.py. That means there's no ADO process
+  # customisation to do before running Argus - just tag your bugs/test cases
+  # with e.g. "sap-txn:VA02;sap-msg:V1 249;transport:HZDK900184" (semicolon-
+  # separated, same field you'd already use for tags like "regression" or
+  # "flaky"). See ado_import/README.md for the full tag convention.
 
 mcp:
   command: "npx"
