@@ -26,7 +26,7 @@ class FailureClassification(BaseModel):
     )
     probable_cause: str = Field(description="One or two sentences on the likely root cause")
     recommendation: str = Field(
-        description="One sentence: raise defect / quarantine test / fix automation / other"
+        description="One sentence: raise defect / temporarily skip and monitor / fix automation / other"
     )
 
 

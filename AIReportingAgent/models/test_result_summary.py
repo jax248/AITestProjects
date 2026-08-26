@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 
 class ModuleStats(BaseModel):
-    """Deterministic - computed in code from Detailed_execution_results.csv."""
+    """Deterministic test-group statistics computed from an ADO test run."""
     module: str
     total: int
     passed: int

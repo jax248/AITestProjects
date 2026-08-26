@@ -1,4 +1,4 @@
-# Argus — SAP Project QE Agent
+# SAP Project QE Agent
 
 Built on the reusable **ADO Test Agent** baseline (`ado_agent_baseline_context.md`
 / `ado_agent_reusable_baseline.zip`): Pydantic AI + Gemini for judgment,
@@ -30,21 +30,21 @@ that needs one (1, 3, 4, 5), `main.py` calls
 same `choose_from_list()` picker the baseline uses for test plans, and you
 choose by number - fresh, every time you pick one of those options. That
 choice is threaded as a required `project` parameter through every ADO call
-(`list_bugs`, `list_test_cases`, `list_user_stories`,
-`get_work_item_details`) and every flow's `run()` - none of them fall back
-to a config default. Flow 2 (Report Analysis) is the one exception - it
-only reads local Tosca files and never touches ADO, so choosing option 2
-skips the picker entirely.
+(`list_bugs`, `list_test_cases`, `list_user_stories`, `list_test_runs`,
+`get_test_run_results`, `get_work_item_details`) and every ADO-backed flow's
+`run()` - none of them fall back to a config default. Flow 2 (Automation Report
+Analysis) remains local-data only and skips the picker; Flow 3 asks for a test
+run after the project is selected.
 
 ## Menu -> what's deterministic vs LLM judgment
 
 | # | Flow | ADO data (direct call) | Local data (no ADO equivalent) | LLM step? |
 |---|------|------------------------|----------------------------------|-----------|
-| 1 | AI Defect Triage & Cleanup | `list_bugs()` | - | Yes - near-duplicate detection (semantic, beyond exact SAP-key match) + routing suggestions. Exact-SAP-key clustering is deterministic and done first in code. |
-| 2 | Report Analysis & Recommendation | - | JUnit XML, `Detailed_execution_results.csv`, `Run_trend.csv` | Yes - genuine defect vs. flaky vs. locator-drift classification + run narrative. Fact extraction (object/SAP message/transport/history) is deterministic. |
-| 3 | Test-Result Summarisation | `list_bugs()` | `Detailed_execution_results.csv`, `Run_trend.csv` | Yes - narrative + top-risk phrasing only. Every number (RAG status, pass rate, defect counts) is computed in code and handed to the LLM as fixed facts it must not alter. |
-| 4 | ADO Data Validation (R1-R10) | `list_bugs()`, `list_test_cases()` | `Detailed_execution_results.csv` (R5 only) | **No.** Every R1-R10 check is a fixed rule (field populated? link exists? date stale?) - there's no judgment call to make, so no LLM is used. See `flows/ado_data_validation.py` docstring. |
-| 5 | Daily SLA-Breach Monitoring | `list_bugs()` | `Environment_Status_Log.csv`, `Run_trend.csv`, `ADO_SLA_Definitions.xlsx` | **No**, same reasoning as #4 - threshold breach is a fixed comparison. |
+| 1 | AI Defect Triage & Cleanup | `list_bugs()` | - | Yes - possible duplicate detection and routing suggestions, based entirely on LLM judgment. |
+| 2 | Automation Report Analysis | - | JUnit XML, `Detailed_execution_results.csv`, `Run_trend.csv` | Yes - genuine defect vs. flaky vs. locator-drift classification + run narrative. Fact extraction (object/SAP message/transport/history) is deterministic. |
+| 3 | Test-Result Summarisation | ADO Test Runs API, linked defects for selected run | - | Yes - narrative + top-risk phrasing only. Every number (RAG status, pass rate, result counts, defect counts) is computed in code and handed to the LLM as fixed facts it must not alter. |
+| 4 | ADO Data Quality Details | `list_bugs()`, `list_test_cases()`, work-item revisions/comments | - | **No.** Shows incomplete test cases, missing defect fields/links, and recent status changes without comments using ADO data only. |
+| 5 | Daily SLA-Breach Monitoring | `list_bugs()` | `Environment_Status_Log.csv`, `Run_trend.csv`, `ADO_SLA_Definitions.xlsx` | **No**, same reasoning as #4 - alerts are grouped by Defect Ageing, Execution Progress, Blockers, and Environment Readiness. |
 
 This split isn't arbitrary - it's a direct application of the baseline's
 rule: give the LLM tool access or a judgment task only where a fixed rule
@@ -63,7 +63,7 @@ Edit `config.yaml`:
 - `ado.organization` - your ADO org name (the part after `dev.azure.com/`)
 
 That's the only setting to fill in. There's no `ado.project` setting either
-- Argus asks you to pick a project right after you choose a menu option that
+- asks you to pick a project right after you choose a menu option that
 needs one. Nothing about which project gets used is ever hardcoded, and
 there are no custom-field reference names to configure or verify - see
 "SAP/automation/Tosca fields are tags, not custom fields" below.
@@ -125,7 +125,7 @@ is in the separate `ado_import/` package - see `ado_import/README.md`.
 ## Project layout
 
 ```
-argus/
+AIReportingAgent/
 ├── main.py                        # CLI entrypoint, MCP readiness check, Rich menu loop
 ├── config.py / config.yaml         # settings - copied from baseline, extended with
 │                                     # ado.domains only (no ado.project, no custom
@@ -147,7 +147,7 @@ argus/
 │   ├── defect_triage.py                # Flow 1
 │   ├── report_analysis.py              # Flow 2
 │   ├── test_result_summary.py          # Flow 3
-│   ├── ado_data_validation.py          # Flow 4 - deterministic only, no LLM
+│   ├── ado_data_validation.py          # Flow 4 - ADO-only quality details, no LLM
 │   └── sla_breach_monitoring.py        # Flow 5 - deterministic only, no LLM
 ├── models/
 │   ├── ado_common.py                   # ProjectInfo/UserStoryInfo/WorkItemDetails (baseline) +

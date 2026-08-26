@@ -1,7 +1,7 @@
 """
 Test-result summarisation narrative agent - NO MCP/tool access. Takes
 deterministic roll-up facts (computed in flows/test_result_summary.py from
-ADO bug counts + local Tosca execution data) and turns them into a short
+ADO test-run results and bug counts) and turns them into a short
 status narrative. Does not compute or alter any number itself.
 """
 from pydantic_ai import Agent

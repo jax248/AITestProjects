@@ -1,9 +1,9 @@
-# Argus demo data - ADO import package
+# Demo data - ADO import package
 
 Everything here loads the sample dataset (14 requirements, 14 test cases, 18
 bugs - deliberately messy: duplicates, a stale item, a missing-field item, a
 resolved-without-reason item, a mismatched area path, etc.) into a real
-Azure DevOps project so you can run Argus against it end-to-end.
+Azure DevOps project so you can run against it end-to-end.
 
 **No ADO process customisation needed.** SAP Transaction, SAP Message,
 Transport ID, Automation Status, and Tosca Test Case ID are encoded as
@@ -17,7 +17,9 @@ nothing to set up on the ADO side at all beyond having a project.
 |---|---|
 | `ADO_Import_TestCases_and_Requirements.csv` | 14 User Story rows + 14 Test Case rows |
 | `ADO_Import_Bugs.csv` | 18 Bug rows |
-| `import_ado.ps1` | Azure CLI script that creates all 46 work items, folds the 5 values into each item's Tags, and wires the links Argus's flows expect |
+| `import_ado.ps1` | Azure CLI script that creates all 46 work items, folds the 5 values into each item's Tags, and wires the links flows expect |
+| `ADO_Import_TestRuns.csv` | 3 dummy test runs (42 result rows) across the 14 test cases |
+| `import_test_runs.ps1` | Imports those test runs into an *existing* ADO Test Plan via the Test REST API |
 
 ## 1. Create an Azure DevOps project
 
@@ -43,7 +45,7 @@ time, alongside whatever ordinary tags are already there (`regression`,
 | Tosca Test Case ID | `tosca-tcid:TC-SD-0032` | Test Case |
 
 So a bug ends up with e.g. `Tags = "pricing;zpr0;sap-txn:VA02;sap-msg:V1
-249;transport:HZDK900184"`. Argus parses these back out on read - see
+249;transport:HZDK900184"`. parses these back out on read - see
 `TAG_PREFIXES` and `_parse_tag()` near the top of
 `agents/ado_actions_agent.py`. If you ever want to change a prefix, change
 it in both places (this script and that file) - they have to agree.
@@ -61,7 +63,7 @@ of the tag approach was avoiding that setup.
 ```powershell
 az extension add --name azure-devops
 az devops login --organization https://dev.azure.com/<your-org>
-   # paste your PAT when prompted - same one as ADO_PAT in Argus's .env
+   # paste your PAT when prompted - same one as ADO_PAT in .env
 
 ./import_ado.ps1 -Organization "https://dev.azure.com/<your-org>" -Project "<your-project>"
 ```
@@ -102,21 +104,61 @@ still works, but R6 (staleness, Flow 4) and defect-ageing alerts (Flow 5) may
 not fire for freshly imported items. Everything else in the demo is
 unaffected.
 
-## 4. Point Argus at it
+## 4. Point at it
 
 Nothing to configure beyond `config.yaml`'s `ado.organization` and `.env`'s
 `ADO_PAT` - there are no field names to fill in anymore. Run `python
 main.py`, pick the project you just created when prompted, and any of
 options 1/3/4/5.
 
+## 5. Import test runs (optional)
+
+`import_test_runs.ps1` loads `ADO_Import_TestRuns.csv` - 3 dummy runs
+("Sprint 14 Regression Run 1/2/3", one per test case per run) - into a
+**Test Plan you already have** in the project. Unlike `import_ado.ps1`,
+this needs a PAT directly (not just `az devops login`), because Test
+Plans/Points/Runs aren't covered by the `azure-devops` CLI extension - the
+script calls the REST API itself.
+
+```powershell
+./import_test_runs.ps1 -Organization "https://dev.azure.com/<your-org>" -Project "<your-project>"
+```
+
+It lists the Test Plans already in the project, asks you to pick one, and
+asks for an explicit `y/N` confirmation before creating anything. It then:
+
+1. Resolves each test case referenced in the CSV to its real work item (by
+   Title, same lookup `import_ado.ps1` uses), and adds any that aren't
+   already a Test Point in the plan's root suite (a result only shows up
+   under the Test Plan / against a test case's history if it's tied to a
+   real Test Point - see the script's `.NOTES` for why).
+2. Creates one Test Run per unique `Run Name` in the CSV, patches in the
+   `Outcome`/`Comment` for each result, and marks the run Completed.
+
+Reruns are idempotent - test cases already in the suite aren't re-added,
+and a `Run Name` that already exists in the plan is skipped. Pass
+`-TestPlanId <id>` to skip the picker and fetch that plan directly, or
+`-SuiteId <id>` to target a suite other than the plan's root. For example:
+
+```powershell
+./import_test_runs.ps1 -Organization "https://dev.azure.com/jax248" `
+  -Project "SAPDummyProject" -TestPlanId 7 -SuiteId 8
+```
+
+The dummy data tells a small story across the three runs: Run 1 (Aug 10)
+fails the same test cases that BUG-1001/1002/1003/1004 were filed against;
+Run 2 (Aug 12) shows the IDoc issue fixed but pricing/F110 still failing;
+Run 3 (Aug 14) shows everything passing after the transport is applied.
+
 ## What the demo data is designed to surface
 
 So you know what to expect rather than wondering if something's broken:
 
-- **Flow 1 (Triage)**: BUG-1002/BUG-1003 share an exact SAP key (VA02/V1
-  249/transport HZDK900184) - exact duplicate cluster. BUG-1005/BUG-1017
-  are marked `Duplicate Of` explicitly. BUG-1011/BUG-1012 are missing
-  fields, so they're candidates for the LLM's routing suggestions.
+- **Flow 1 (Triage)**: BUG-1002/BUG-1003 share an SAP key (VA02/V1 249/transport
+  HZDK900184), and BUG-1005/BUG-1017 are marked `Duplicate Of` explicitly;
+  these give the LLM useful evidence for possible duplicate judgment.
+  BUG-1011/BUG-1012 are missing fields, so they're candidates for the LLM's
+  routing suggestions.
 - **Flow 4 (Validation)**: BUG-1011 fails R1 (missing Severity/Area
   Path/Assigned To). BUG-1013 is Resolved with no Resolved Reason -> R4.
   BUG-1015 is filed under `SAP-Project\FI` but its linked test case

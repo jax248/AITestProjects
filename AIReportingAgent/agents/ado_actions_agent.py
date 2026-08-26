@@ -1,6 +1,6 @@
 """
-Direct (non-LLM) ADO lookups - project/bug/test-case listing and single work
-item detail fetch. These are all deterministic operations with no judgment
+Direct (non-LLM) ADO lookups - project/bug/test-case listing, test-run data,
+work-item history, and single work-item detail fetch. These are all deterministic operations with no judgment
 involved, so they call the ADO MCP server's tools directly via
 ado_mcp/raw_tools.py rather than routing through an LLM agent that has to
 decide which tool to call or how to phrase the request. See
@@ -8,7 +8,7 @@ ado_agent_baseline_context.md's "Core architectural principle" for why.
 
 list_projects(), list_user_stories(), get_work_item_details() are carried
 over from the sibling ADO Test Agent baseline unchanged. list_bugs() and
-list_test_cases() are new for Argus, built the same way (wit_query
+list_test_cases() are new for, built the same way (wit_query
 action=wiql to get IDs, then wit_work_item action=get_batch for field
 values) - both confirmed against a live server per
 ado_agent_baseline_context.md.
@@ -37,14 +37,22 @@ parameter was verified. get_batch results are parsed defensively for a
 known extension point - verify with debug_list_tools.py / a raw `get` call
 with relations before relying on it.
 """
-from typing import List, Optional
+import base64
+import json
+from typing import Any, List, Optional
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 from ado_mcp.raw_tools import call_ado_tool, extract_list
+from config import settings
 from models.ado_common import (
     BugInfo,
     BugList,
     ProjectInfo,
     ProjectList,
+    TestRunInfo,
+    TestRunList,
     TestCaseInfo,
     TestCaseList,
     UserStoryInfo,
@@ -70,6 +78,7 @@ TEST_CASE_FIELDS = [
     "System.State",
     "System.AreaPath",
     "System.Tags",
+    "Microsoft.VSTS.TCM.Steps",
 ]
 
 # The tag-prefix convention used in place of real custom fields. Both sides
@@ -107,6 +116,92 @@ async def list_projects() -> ProjectList:
         if item.get("id") is not None and item.get("name")
     ]
     return ProjectList(projects=projects)
+
+
+async def list_test_runs(project: str) -> TestRunList:
+    """Lists recent Azure DevOps Test Plans runs for a project."""
+    payload = _ado_rest_get(
+        f"/{quote(project, safe='')}/_apis/test/runs?$top=50&api-version=7.1-preview"
+    )
+    runs = []
+    for item in extract_list(payload):
+        run_id = item.get("id")
+        if run_id is None:
+            continue
+        name = item.get("name") or f"Run {run_id}"
+        runs.append(TestRunInfo(
+            id=str(run_id),
+            name=str(name),
+            status=item.get("state"),
+            result=item.get("totalTests") and f"{item.get('passedTests', 0)}/{item.get('totalTests')} passed",
+            finish_time=item.get("completedDate"),
+            definition_name=item.get("plan", {}).get("name") if isinstance(item.get("plan"), dict) else None,
+            total_tests=item.get("totalTests"),
+            passed_tests=item.get("passedTests"),
+            failed_tests=item.get("failedTests"),
+            incomplete_tests=item.get("incompleteTests"),
+            not_applicable_tests=item.get("notApplicableTests"),
+            error_tests=item.get("errorTests"),
+            start_time=item.get("startedDate"),
+        ))
+    return TestRunList(test_runs=sorted(runs, key=lambda run: int(run.id), reverse=True))
+
+
+async def get_test_run_results(project: str, run_id: str) -> List[dict]:
+    """Fetches the test results attached to one selected Test Plans run."""
+    payload = _ado_rest_get(
+        f"/{quote(project, safe='')}/_apis/test/Runs/{int(run_id)}/results?$top=1000&api-version=7.1-preview"
+    )
+    return extract_list(payload)
+
+
+async def get_test_run_defects(project: str, run_id: str, results: List[dict]) -> BugList:
+    """Fetches bug work items linked to the selected run's test results."""
+    linked_ids = set()
+    for result in results:
+        result_id = result.get("id")
+        if result_id is None:
+            continue
+        payload = _ado_rest_get(
+            f"/{quote(project, safe='')}/_apis/test/Runs/{int(run_id)}/Results/{int(result_id)}/bugs?api-version=7.1-preview"
+        )
+        for item in extract_list(payload):
+            item_id = item.get("id")
+            if item_id is not None:
+                linked_ids.add(int(item_id))
+
+    items = await _get_batch(project, sorted(linked_ids), BUG_FIELDS)
+    return BugList(bugs=_parse_bugs(items))
+
+
+async def get_work_item_comments(project: str, work_item_id: str) -> List[dict]:
+    """Fetches comments for an ADO work item."""
+    payload = _ado_rest_get(
+        f"/{quote(project, safe='')}/_apis/wit/workItems/{int(work_item_id)}/comments?api-version=7.1-preview.3"
+    )
+    return extract_list(payload, keys=("comments", "value", "workItems", "items"))
+
+
+async def get_work_item_revisions(project: str, work_item_id: str) -> List[dict]:
+    """Fetches revision history for an ADO work item."""
+    payload = _ado_rest_get(
+        f"/{quote(project, safe='')}/_apis/wit/workItems/{int(work_item_id)}/updates?api-version=7.1"
+    )
+    return extract_list(payload)
+
+
+def _ado_rest_get(path: str) -> Any:
+    """Read an ADO REST payload using the configured organization and PAT."""
+    organization = settings.ado.organization.rstrip("/")
+    url = f"https://dev.azure.com/{organization}{path}"
+    token = base64.b64encode(f":{settings.ado.pat}".encode("utf-8")).decode("ascii")
+    request = Request(url, headers={"Authorization": f"Basic {token}", "Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=30) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        details = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"ADO request failed ({exc.code}): {details}") from exc
 
 
 async def _wiql_ids(project: str, work_item_type: str) -> List[int]:
@@ -181,13 +276,16 @@ async def list_user_stories(project: str) -> UserStoryList:
 async def list_bugs(project: str) -> BugList:
     ids = await _wiql_ids(project, "Bug")
     items = await _get_batch(project, ids, BUG_FIELDS)
+    return BugList(bugs=_parse_bugs(items))
 
+
+def _parse_bugs(items: List[dict]) -> List[BugInfo]:
     bugs = []
     for item in items:
         f = item.get("fields", {}) if isinstance(item, dict) else {}
         item_id = item.get("id")
-        title = f.get("System.Title")
-        if item_id is None or not title:
+        title = f.get("System.Title") or item.get("title") or "(Untitled test case)"
+        if item_id is None:
             continue
         assigned = f.get("System.AssignedTo")
         assigned_name = assigned.get("displayName") if isinstance(assigned, dict) else assigned
@@ -211,7 +309,7 @@ async def list_bugs(project: str) -> BugList:
             linked_requirement_id=_extract_linked_id(item, "hierarchy"),
             duplicate_of_id=_extract_linked_id(item, "duplicate"),
         ))
-    return BugList(bugs=bugs)
+    return bugs
 
 
 async def list_test_cases(project: str) -> TestCaseList:
@@ -235,6 +333,7 @@ async def list_test_cases(project: str) -> TestCaseList:
             automation_status=_parse_tag(tags, TAG_PREFIXES["automation_status"]),
             linked_requirement_id=_extract_linked_id(item, "test"),
             tosca_tcid=_parse_tag(tags, TAG_PREFIXES["tosca_tcid"]),
+            steps=f.get("Microsoft.VSTS.TCM.Steps"),
         ))
     return TestCaseList(test_cases=test_cases)
 

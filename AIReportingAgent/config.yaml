@@ -13,13 +13,15 @@ ado:
   domains:
     - "core"
     - "work-items"
+    - "pipelines"
+    - "test-plans"
 
   # No custom-field settings here. SAP Transaction / SAP Message / Transport
   # ID / Automation Status / Tosca Test Case ID are all encoded as
   # "prefix:value" tokens in the standard System.Tags field, not real ADO
   # custom fields - see TAG_PREFIXES near the top of
   # agents/ado_actions_agent.py. That means there's no ADO process
-  # customisation to do before running Argus - just tag your bugs/test cases
+  # customisation to do before running - just tag your bugs/test cases
   # with e.g. "sap-txn:VA02;sap-msg:V1 249;transport:HZDK900184" (semicolon-
   # separated, same field you'd already use for tags like "regression" or
   # "flaky"). See ado_import/README.md for the full tag convention.

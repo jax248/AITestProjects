@@ -15,6 +15,27 @@ class ProjectList(BaseModel):
     projects: List[ProjectInfo]
 
 
+class TestRunInfo(BaseModel):
+    """One Azure DevOps Test Plans run and its summary metadata."""
+    id: str
+    name: str
+    status: Optional[str] = None
+    result: Optional[str] = None
+    finish_time: Optional[str] = None
+    definition_name: Optional[str] = None
+    total_tests: Optional[int] = None
+    passed_tests: Optional[int] = None
+    failed_tests: Optional[int] = None
+    incomplete_tests: Optional[int] = None
+    not_applicable_tests: Optional[int] = None
+    error_tests: Optional[int] = None
+    start_time: Optional[str] = None
+
+
+class TestRunList(BaseModel):
+    test_runs: List[TestRunInfo]
+
+
 class UserStoryInfo(BaseModel):
     id: str
     name: str  # holds the user story's title - named `name` so it works with the
@@ -69,6 +90,7 @@ class TestCaseInfo(BaseModel):
     automation_status: Optional[str] = None
     linked_requirement_id: Optional[str] = None
     tosca_tcid: Optional[str] = None
+    steps: Optional[str] = None
 
 
 class TestCaseList(BaseModel):

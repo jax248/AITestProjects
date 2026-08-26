@@ -1,0 +1,43 @@
+Run Name,Run Date,External ID,Outcome,Comment
+Sprint 14 Regression Run 1,2026-08-10,TC-FI-0014,Passed,GL balances display as expected on FAGLB03
+Sprint 14 Regression Run 1,2026-08-10,TC-FI-0015,Failed,F110 payment proposal fails - house bank determination error F0 073
+Sprint 14 Regression Run 1,2026-08-10,TC-MM-0024,Passed,MIRO invoice verification posts correctly
+Sprint 14 Regression Run 1,2026-08-10,TC-MM-0026,Passed,MMBE stock overview matches expected quantities
+Sprint 14 Regression Run 1,2026-08-10,TC-MM-0027,Passed,MM01 material master created successfully
+Sprint 14 Regression Run 1,2026-08-10,TC-SD-0032,Failed,VA02 net value mismatch on pricing condition ZPR0
+Sprint 14 Regression Run 1,2026-08-10,TC-SD-0034,Passed,VL01N outbound delivery created without issue
+Sprint 14 Regression Run 1,2026-08-10,TC-SD-0036,Failed,VF01 net value mismatch - same ZPR0 root cause as VA02
+Sprint 14 Regression Run 1,2026-08-10,TC-SD-0037,Passed,VA01 credit memo request processed correctly
+Sprint 14 Regression Run 1,2026-08-10,TC-PP-0042,Passed,CO11N production order confirmed
+Sprint 14 Regression Run 1,2026-08-10,TC-HR-0051,Passed,PA40 hire action completed
+Sprint 14 Regression Run 1,2026-08-10,TC-FIO-0063,Passed,Manage Sales Orders Fiori tile loads and functions correctly
+Sprint 14 Regression Run 1,2026-08-10,TC-INT-0071,Failed,IDoc ORDERS05 stuck at status 51 - missing currency segment E1EDK01
+Sprint 14 Regression Run 1,2026-08-10,TC-INT-0073,Blocked,CPI Sales-to-WMS interface unreachable during QAS-320 outage window
+Sprint 14 Regression Run 2,2026-08-12,TC-FI-0014,Passed,GL balances display as expected on FAGLB03
+Sprint 14 Regression Run 2,2026-08-12,TC-FI-0015,Failed,Retest - house bank determination still fails with F0 073
+Sprint 14 Regression Run 2,2026-08-12,TC-MM-0024,Passed,MIRO invoice verification posts correctly
+Sprint 14 Regression Run 2,2026-08-12,TC-MM-0026,Passed,MMBE stock overview matches expected quantities
+Sprint 14 Regression Run 2,2026-08-12,TC-MM-0027,Passed,MM01 material master created successfully
+Sprint 14 Regression Run 2,2026-08-12,TC-SD-0032,Failed,Retest - VA02 net value still off, transport HZDK900184 not yet applied
+Sprint 14 Regression Run 2,2026-08-12,TC-SD-0034,Passed,VL01N outbound delivery created without issue
+Sprint 14 Regression Run 2,2026-08-12,TC-SD-0036,Failed,Retest - VF01 net value mismatch persists
+Sprint 14 Regression Run 2,2026-08-12,TC-SD-0037,Passed,VA01 credit memo request processed correctly
+Sprint 14 Regression Run 2,2026-08-12,TC-PP-0042,Passed,CO11N production order confirmed
+Sprint 14 Regression Run 2,2026-08-12,TC-HR-0051,Passed,PA40 hire action completed
+Sprint 14 Regression Run 2,2026-08-12,TC-FIO-0063,Passed,Manage Sales Orders Fiori tile loads and functions correctly
+Sprint 14 Regression Run 2,2026-08-12,TC-INT-0071,Passed,Fix verified after WE19 mapping correction
+Sprint 14 Regression Run 2,2026-08-12,TC-INT-0073,Blocked,QAS-320 still down - interface remains unreachable
+Sprint 14 Regression Run 3,2026-08-14,TC-FI-0014,Passed,GL balances display as expected on FAGLB03
+Sprint 14 Regression Run 3,2026-08-14,TC-FI-0015,Passed,Retest after transport HZDK900184 applied - house bank now resolves
+Sprint 14 Regression Run 3,2026-08-14,TC-MM-0024,Passed,MIRO invoice verification posts correctly
+Sprint 14 Regression Run 3,2026-08-14,TC-MM-0026,Passed,MMBE stock overview matches expected quantities
+Sprint 14 Regression Run 3,2026-08-14,TC-MM-0027,Passed,MM01 material master created successfully
+Sprint 14 Regression Run 3,2026-08-14,TC-SD-0032,Passed,Retest after pricing condition ZPR0 fix - net value correct
+Sprint 14 Regression Run 3,2026-08-14,TC-SD-0034,Passed,VL01N outbound delivery created without issue
+Sprint 14 Regression Run 3,2026-08-14,TC-SD-0036,Passed,Retest after pricing condition ZPR0 fix - net value correct
+Sprint 14 Regression Run 3,2026-08-14,TC-SD-0037,Passed,VA01 credit memo request processed correctly
+Sprint 14 Regression Run 3,2026-08-14,TC-PP-0042,Passed,CO11N production order confirmed
+Sprint 14 Regression Run 3,2026-08-14,TC-HR-0051,Passed,PA40 hire action completed
+Sprint 14 Regression Run 3,2026-08-14,TC-FIO-0063,Passed,Manage Sales Orders Fiori tile loads and functions correctly
+Sprint 14 Regression Run 3,2026-08-14,TC-INT-0071,Passed,IDoc ORDERS05 posts cleanly, status 53 confirmed
+Sprint 14 Regression Run 3,2026-08-14,TC-INT-0073,Passed,CPI interface restored after QAS-320 outage resolved

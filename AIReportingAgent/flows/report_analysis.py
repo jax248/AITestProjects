@@ -1,5 +1,5 @@
 """
-Flow 2 - Report Analysis & Recommendation.
+Flow 2 - Automation Report Analysis.
 
 Orchestration: parse JUnit XML + Detailed_execution_results.csv + Run_trend.csv
 directly from disk (deterministic - these are Tosca artefacts, not ADO work
@@ -72,7 +72,8 @@ def _print_trend() -> None:
     trend = loader.read_csv("run_trend")
     if not trend:
         return
-    table = Table(title="Run trend", box=box.SIMPLE_HEAVY, border_style="blue", header_style="bold blue")
+    console.rule("[bold blue]Run trend[/bold blue]", style="blue")
+    table = Table(box=box.SIMPLE_HEAVY, border_style="blue", header_style="bold blue")
     for col in ("run_id", "run_date", "build", "passed", "failed", "blocked", "error", "pass_rate_pct"):
         table.add_column(col)
     for row in trend:
@@ -81,7 +82,8 @@ def _print_trend() -> None:
 
 
 def _print_classifications(result: ReportAnalysisResult, facts_by_id: dict) -> None:
-    table = Table(title="Failure analysis", box=box.SIMPLE_HEAVY, border_style="magenta", header_style="bold magenta", show_lines=True)
+    console.rule("[bold magenta]Failure analysis[/bold magenta]", style="magenta")
+    table = Table(box=box.SIMPLE_HEAVY, border_style="magenta", header_style="bold magenta", show_lines=True)
     table.add_column("Test")
     table.add_column("Classification")
     table.add_column("Probable cause")
@@ -90,11 +92,12 @@ def _print_classifications(result: ReportAnalysisResult, facts_by_id: dict) -> N
         f = facts_by_id.get(c.tcid)
         table.add_row(f.name if f else c.tcid, c.classification, c.probable_cause, c.recommendation)
     console.print(table)
-    console.print(f"\n[bold]Run narrative:[/bold] {result.run_narrative}")
+    console.rule("[bold green]Run narrative[/bold green]", style="green")
+    console.print(result.run_narrative)
 
 
 def _report_markdown(result: ReportAnalysisResult, facts_by_id: dict) -> str:
-    lines = ["# Report Analysis & Recommendation", "", "## Run narrative", result.run_narrative, "", "## Failures"]
+    lines = ["# Automation Report Analysis", "", "## Run narrative", result.run_narrative, "", "## Failures"]
     for c in result.classifications:
         f = facts_by_id.get(c.tcid)
         lines.append(f"### {f.name if f else c.tcid} [{c.classification}]")
@@ -108,7 +111,7 @@ def _report_markdown(result: ReportAnalysisResult, facts_by_id: dict) -> str:
 
 
 async def run() -> None:
-    print_header("Report Analysis & Recommendation")
+    print_header("Automation Report Analysis")
     try:
         facts = _build_failure_facts()
     except FileNotFoundError as exc:

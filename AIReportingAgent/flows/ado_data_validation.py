@@ -1,233 +1,265 @@
 """
-Flow 4 - ADO Data Validation Agent.
+Flow 4 - ADO Data Quality Details.
 
-This flow is intentionally deterministic end-to-end - no LLM call. Per the
-baseline's core architectural principle, an LLM is used only for parts that
-genuinely need judgment; checking whether a required field is populated,
-whether a link exists, or whether a date is stale is a fixed rule, not a
-judgment call. See ado_agent_baseline_context.md.
-
-Data: bugs + test cases fetched live from ADO (agents/ado_actions_agent.py);
-Detailed_execution_results.csv read from disk for R5 (test pass history has
-no ADO equivalent - it's a Tosca execution artefact).
-
-Rules R2/R3/R9 depend on work item link data (Linked Test Case / Linked
-Requirement / Duplicate Of) which ado_actions_agent's `_extract_linked_id`
-sources from a `relations` key on get_batch results - NOT part of the
-confirmed tool schema in the baseline context doc. If your live server
-doesn't return relations that way, these three rules will show 0 exceptions
-even where real ones exist - check with debug_list_tools.py / a raw `get`
-call before trusting their results, and see README.md.
+Fetches bugs, test cases, comments, and work-item history directly from ADO.
+The report is organized around useful work-item details rather than rule IDs
+or aggregate counts.
 """
-from collections import defaultdict, Counter
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from html import unescape
+from typing import Optional
+from xml.etree import ElementTree
 
-from rich.table import Table
 from rich import box
+from rich.table import Table
 
 from agents import ado_actions_agent
 from config import settings
-from external_data import loader
 from models.ado_common import BugInfo, TestCaseInfo
-from ui.console_ui import console, print_header, print_error, print_info, spinner, confirm
+from ui.console_ui import confirm, console, print_error, print_header, print_info, spinner
 
-MANDATORY_BUG_FIELDS = ["title", "assigned_to", "area_path", "severity"]
-RESOLVED_STATES = {"Resolved", "Closed"}
+OPEN_STATES = {"New", "Active"}
+REQUIRED_BUG_FIELDS = {
+    "Severity": "severity",
+    "Area Path": "area_path",
+    "Assigned To": "assigned_to",
+}
 
 
-def check_r1_mandatory_fields(bugs, test_cases):
-    exceptions = []
-    for b in bugs:
-        missing = [f for f in MANDATORY_BUG_FIELDS if not getattr(b, f)]
+def _parse_date(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _read_steps(steps: Optional[str]) -> str:
+    """Convert ADO's test-step XML into readable action/expected text."""
+    if not steps:
+        return "Missing steps and expected results"
+    try:
+        root = ElementTree.fromstring(steps)
+    except ElementTree.ParseError:
+        return unescape(steps).strip()
+
+    rendered = []
+    for index, step in enumerate(root.findall(".//step"), start=1):
+        values = [unescape("".join(node.itertext()).strip()) for node in step.findall(".//parameterizedString")]
+        action = values[0] if values else ""
+        expected = values[1] if len(values) > 1 else "Missing expected result"
+        rendered.append(f"{index}. Action: {action or 'Missing action'} | Expected result: {expected}")
+    return "\n".join(rendered) or "Missing steps and expected results"
+
+
+def _incomplete_test_cases(test_cases: list[TestCaseInfo]) -> list[tuple[str, str]]:
+    issues = []
+    for test_case in test_cases:
+        rendered_steps = _read_steps(test_case.steps)
+        missing = []
+        if not test_case.title or test_case.title == "(Untitled test case)":
+            missing.append("Add a title")
+        if not test_case.area_path:
+            missing.append("Add an Area Path")
+        if not test_case.linked_requirement_id:
+            missing.append("Link it to a requirement")
+        if not test_case.steps or "Missing action" in rendered_steps or "Missing expected result" in rendered_steps:
+            missing.append("Complete the steps and expected results")
+        if "regression" in (test_case.tags or "").lower() and not test_case.automation_status:
+            missing.append("Set the automation status")
         if missing:
-            exceptions.append((b.id, "R1", f"Missing field(s): {', '.join(missing)}", f"Populate {', '.join(missing)}"))
-    for t in test_cases:
-        missing = [f for f in ("title", "area_path") if not getattr(t, f)]
+            issues.append((test_case.id, "; ".join(missing)))
+    return issues
+
+
+def _defect_issues(bugs: list[BugInfo]) -> list[tuple[str, str, str, str]]:
+    issues = []
+    for bug in bugs:
+        missing = [label for label, attribute in REQUIRED_BUG_FIELDS.items() if not getattr(bug, attribute)]
         if missing:
-            exceptions.append((t.id, "R1", f"Missing field(s): {', '.join(missing)}", f"Populate {', '.join(missing)}"))
-    return exceptions
+            issues.append((bug.id, "Missing fields", ", ".join(missing), bug.state))
+        missing_links = []
+        if not bug.linked_test_case_id:
+            missing_links.append("Linked Test Case")
+        if not bug.linked_requirement_id:
+            missing_links.append("Linked Requirement")
+        if missing_links:
+            issues.append((bug.id, "Missing links", ", ".join(missing_links), bug.state))
+        if bug.duplicate_of_id and bug.state not in {"Resolved", "Closed"}:
+            issues.append((bug.id, "Duplicate link", f"Marked duplicate of {bug.duplicate_of_id} but is {bug.state}", bug.state))
+        if bug.state in {"Resolved", "Closed"} and not bug.resolved_reason:
+            issues.append((bug.id, "Missing resolution reason", "Add a resolution reason before closing", bug.state))
+    return issues
 
 
-def check_r2_traceability(bugs):
-    return [
-        (b.id, "R2", "Bug missing Linked Test Case and/or Linked Requirement", "Link bug to originating test case/requirement")
-        for b in bugs if not b.linked_test_case_id or not b.linked_requirement_id
-    ]
+def _test_run_issues(test_runs: list) -> list[tuple[str, str]]:
+    issues = []
+    now = datetime.now(timezone.utc)
+    review_window = timedelta(days=settings.app.staleness_business_days)
+    for test_run in test_runs:
+        if not test_run.name:
+            issues.append((test_run.id, "Give the test run a name"))
+        if test_run.status == "Completed" and not test_run.finish_time:
+            issues.append((test_run.id, "Completed run has no completion time"))
+        if test_run.status in {"InProgress", "NotStarted"} and test_run.start_time:
+            started = _parse_date(test_run.start_time)
+            if started and now - started > review_window:
+                issues.append((test_run.id, "Run has been active for more than the review window"))
+
+        outcome_values = [
+            test_run.passed_tests,
+            test_run.failed_tests,
+            test_run.incomplete_tests,
+            test_run.not_applicable_tests,
+            test_run.error_tests,
+        ]
+        if test_run.total_tests is not None and all(value is not None for value in outcome_values):
+            outcome_total = sum(outcome_values)
+            if outcome_total != test_run.total_tests:
+                issues.append((test_run.id, f"Outcome totals ({outcome_total}) do not match total tests ({test_run.total_tests})"))
+        if test_run.status == "Completed" and test_run.total_tests == 0:
+            issues.append((test_run.id, "Completed run contains no test results"))
+    return issues
 
 
-def check_r3_requirement_coverage(test_cases):
-    return [
-        (t.id, "R3", "Test case missing Linked Requirement", "Link test case to requirement")
-        for t in test_cases if not t.linked_requirement_id
-    ]
-
-
-def check_r4_resolution_completeness(bugs):
-    return [
-        (b.id, "R4", "Resolved/Closed bug missing Resolved Reason", "Add resolution reason before closing")
-        for b in bugs if b.state in RESOLVED_STATES and not b.resolved_reason
-    ]
-
-
-def check_r5_state_vs_test_result(bugs, test_cases, detailed_rows, min_consecutive_passes):
-    """Joins bug -> linked ADO test case -> that test case's Tosca tcid
-    (parsed from its System.Tags "tosca-tcid:" token, see TAG_PREFIXES in
-    agents/ado_actions_agent.py) -> execution history. Without that tag on
-    the ADO test case, there's no reliable way to connect an ADO work item ID
-    to a Tosca tcid like "TC-SD-0032", so those bugs are silently skipped
-    rather than guessed at."""
-    exceptions = []
-    tc_by_id = {t.id: t for t in test_cases}
-    history = defaultdict(list)
-    for row in detailed_rows:
-        history[row.get("tcid")].append((row.get("run_date"), row.get("run_id"), row.get("status")))
-
-    for b in bugs:
-        if b.state not in ("New", "Active") or not b.linked_test_case_id:
+def _status_changes_without_comment(bug: BugInfo, revisions: list[dict], comments: list[dict], cutoff: datetime) -> list[tuple[str, str, str, str]]:
+    comment_dates = [_parse_date(comment.get("createdDate")) for comment in comments]
+    comment_dates = [date for date in comment_dates if date]
+    issues = []
+    for revision in revisions:
+        fields = revision.get("fields", {}) if isinstance(revision, dict) else {}
+        state_change = fields.get("System.State", {}) if isinstance(fields, dict) else {}
+        if not isinstance(state_change, dict) or "newValue" not in state_change:
             continue
-        tc = tc_by_id.get(b.linked_test_case_id)
-        tcid = tc.tosca_tcid if tc else None
-        if not tcid or tcid not in history:
+        changed_at = _parse_date(
+            revision.get("revisedDate")
+            or fields.get("System.ChangedDate", {}).get("newValue")
+            if isinstance(fields.get("System.ChangedDate", {}), dict)
+            else None
+        )
+        if not changed_at or changed_at < cutoff:
             continue
-        runs = sorted(history[tcid], key=lambda r: (r[0] or "", r[1] or ""))
-        if len(runs) < min_consecutive_passes:
-            continue
-        last_n = runs[-min_consecutive_passes:]
-        if all(status == "Passed" for _, _, status in last_n):
-            run_ids = ", ".join(r[1] for r in last_n)
-            exceptions.append((b.id, "R5", f"Bug is {b.state} but linked test case {tcid} passed the last "
-                                f"{min_consecutive_passes} run(s) ({run_ids})",
-                                "Re-verify and resolve/close the bug, or record why it's still open"))
-    return exceptions
+        has_comment = any(comment_date >= changed_at for comment_date in comment_dates)
+        if not has_comment:
+            old_state = state_change.get("oldValue") or "blank"
+            issues.append((bug.id, f"{old_state} -> {state_change['newValue']}", changed_at.isoformat(), bug.title))
+    return issues
 
 
-def check_r6_staleness(bugs, staleness_days):
-    exceptions = []
-    now = datetime.now()
-    for b in bugs:
-        if b.state not in ("New", "Active"):
-            continue
-        changed = loader.parse_date(b.changed_date)
-        if changed and loader.business_days_between(changed, now) > staleness_days:
-            exceptions.append((b.id, "R6", f"No update in > {staleness_days} business days (last change {b.changed_date})",
-                                "Owner to update or reassign"))
-    return exceptions
-
-
-def check_r7_area_path_consistency(bugs, test_cases):
-    tc_by_id = {t.id: t for t in test_cases}
-    exceptions = []
-    for b in bugs:
-        if not b.linked_test_case_id or b.linked_test_case_id not in tc_by_id:
-            continue
-        tc_area = tc_by_id[b.linked_test_case_id].area_path
-        if tc_area and b.area_path and tc_area != b.area_path:
-            exceptions.append((b.id, "R7", f"Bug Area Path '{b.area_path}' does not match linked test case "
-                                f"{b.linked_test_case_id}'s Area Path '{tc_area}'",
-                                f"Correct bug Area Path to '{tc_area}' (or fix the link if it's wrong)"))
-    return exceptions
-
-
-def check_r8_automation_link(test_cases):
-    exceptions = []
-    for t in test_cases:
-        tags = (t.tags or "").lower()
-        if "regression" in tags and not t.automation_status:
-            exceptions.append((t.id, "R8", "Regression-tagged test case has no Automation Status set",
-                                "Set Automation Status (Automated / Not Automated / In Progress)"))
-    return exceptions
-
-
-def check_r9_duplicate_hygiene(bugs):
-    return [
-        (b.id, "R9", f"Marked Duplicate Of {b.duplicate_of_id} but still {b.state}", "Close as Duplicate")
-        for b in bugs if b.duplicate_of_id and b.state not in ("Closed", "Resolved")
-    ]
-
-
-def check_r10_sap_key_completeness(bugs):
-    functional_suffixes = ("\\FI", "\\SD", "\\MM", "\\Interfaces")
-    exceptions = []
-    for b in bugs:
-        area = b.area_path or ""
-        if any(area.endswith(s) for s in functional_suffixes):
-            if not b.sap_transaction or not b.sap_message:
-                exceptions.append((b.id, "R10", "Functional-area bug missing SAP Transaction/SAP Message",
-                                    "Populate SAP Transaction/Message from repro steps"))
-    return exceptions
-
-
-def _print_report(exceptions, bug_count, tc_count):
-    counts = Counter(rule for _, rule, _, _ in exceptions)
-    console.print(f"Work items checked: {bug_count} bugs, {tc_count} test cases")
-    console.print(f"Exceptions found: {len(exceptions)}\n")
-
-    summary = Table(title="Exceptions by rule", box=box.SIMPLE, border_style="dim")
-    summary.add_column("Rule")
-    summary.add_column("Count")
-    for rid in [f"R{i}" for i in range(1, 11)]:
-        summary.add_row(rid, str(counts.get(rid, 0)))
-    console.print(summary)
-
-    if not exceptions:
-        print_info("No exceptions found.")
+def _print_test_case_section(issues: list[tuple[str, str]]) -> None:
+    console.rule("[bold cyan]Incomplete test cases[/bold cyan]", style="cyan")
+    if not issues:
+        print_info("No incomplete test cases found.")
         return
-
-    table = Table(title="Exception detail", box=box.SIMPLE_HEAVY, border_style="red", header_style="bold red", show_lines=True)
-    table.add_column("Item")
-    table.add_column("Rule")
+    table = Table(box=box.SIMPLE_HEAVY, border_style="cyan", show_lines=True)
+    table.add_column("Test Case ID")
     table.add_column("Issue")
-    table.add_column("Suggested fix")
-    for item_id, rule, issue, fix in sorted(exceptions, key=lambda e: (e[1], e[0])):
-        table.add_row(str(item_id), rule, issue, fix)
+    for item_id, issue in issues:
+        table.add_row(item_id, issue)
     console.print(table)
 
 
-def _report_markdown(exceptions, bug_count, tc_count) -> str:
-    counts = Counter(rule for _, rule, _, _ in exceptions)
-    lines = ["# ADO Data Validation - Exception Report", "",
-             f"Work items checked: {bug_count} bugs, {tc_count} test cases",
-             f"Exceptions found: {len(exceptions)}", "", "## Exceptions by rule"]
-    for rid in [f"R{i}" for i in range(1, 11)]:
-        lines.append(f"- {rid}: {counts.get(rid, 0)}")
-    lines += ["", "## Detail", "| Item | Rule | Issue | Suggested fix |", "|---|---|---|---|"]
-    for item_id, rule, issue, fix in sorted(exceptions, key=lambda e: (e[1], e[0])):
-        lines.append(f"| {item_id} | {rule} | {issue} | {fix} |")
-    if not exceptions:
-        lines.append("_No exceptions found._")
+def _print_defect_section(issues: list[tuple[str, str, str, str]]) -> None:
+    console.rule("[bold red]Defect details[/bold red]", style="red")
+    if not issues:
+        print_info("No missing defect fields or links found.")
+        return
+    table = Table(box=box.SIMPLE_HEAVY, border_style="red", show_lines=True)
+    table.add_column("Defect")
+    table.add_column("Issue")
+    table.add_column("Details")
+    table.add_column("Status")
+    for defect_id, issue, details, state in issues:
+        table.add_row(defect_id, issue, details, state)
+    console.print(table)
+
+
+def _print_status_section(issues: list[tuple[str, str, str, str]]) -> None:
+    console.rule("[bold yellow]Recent status changes without comments[/bold yellow]", style="yellow")
+    if not issues:
+        print_info("No recent status changes without a comment found.")
+        return
+    table = Table(box=box.SIMPLE_HEAVY, border_style="yellow", show_lines=True)
+    table.add_column("Defect")
+    table.add_column("Status change")
+    table.add_column("Changed at")
+    table.add_column("Title")
+    for defect_id, change, changed_at, title in issues:
+        table.add_row(defect_id, change, changed_at, title)
+    console.print(table)
+
+
+def _print_test_run_section(issues: list[tuple[str, str]]) -> None:
+    console.rule("[bold blue]Test run quality[/bold blue]", style="blue")
+    if not issues:
+        print_info("No test-run quality issues found.")
+        return
+    table = Table(box=box.SIMPLE_HEAVY, border_style="blue", show_lines=True)
+    table.add_column("Test Run ID")
+    table.add_column("Issue")
+    for run_id, issue in issues:
+        table.add_row(run_id, issue)
+    console.print(table)
+
+
+def _report_markdown(test_case_issues, defect_issues, status_issues, test_run_issues) -> str:
+    lines = ["# ADO Data Quality Details", "", "## Incomplete test cases"]
+    if test_case_issues:
+        lines += [f"- {item_id} | {issue}" for item_id, issue in test_case_issues]
+    else:
+        lines.append("_None found._")
+    lines += ["", "## Defect details"]
+    if defect_issues:
+        lines += [f"- {item_id} | {issue} | {details} | Status: {state}" for item_id, issue, details, state in defect_issues]
+    else:
+        lines.append("_None found._")
+    lines += ["", "## Recent status changes without comments"]
+    if status_issues:
+        lines += [f"- {item_id} | {change} | {changed_at} | {title}" for item_id, change, changed_at, title in status_issues]
+    else:
+        lines.append("_None found._")
+    lines += ["", "## Test run quality"]
+    if test_run_issues:
+        lines += [f"- {run_id} | {issue}" for run_id, issue in test_run_issues]
+    else:
+        lines.append("_None found._")
     return "\n".join(lines)
 
 
 async def run(project: str) -> None:
-    print_header("ADO Data Validation (rules R1-R10)")
+    print_header("ADO Data Quality Details")
     try:
         with spinner("Fetching bugs and test cases from Azure DevOps..."):
             bug_list = await ado_actions_agent.list_bugs(project)
-            tc_list = await ado_actions_agent.list_test_cases(project)
-        detailed_rows = loader.read_csv("detailed_results")
-    except FileNotFoundError as exc:
-        print_error(str(exc))
-        return
+            test_case_list = await ado_actions_agent.list_test_cases(project)
+            test_run_list = await ado_actions_agent.list_test_runs(project)
     except Exception as exc:  # noqa: BLE001
         print_error(f"Could not fetch from ADO: {exc}")
         return
 
-    bugs, test_cases = bug_list.bugs, tc_list.test_cases
+    bugs, test_cases = bug_list.bugs, test_case_list.test_cases
+    cutoff = datetime.now(timezone.utc) - timedelta(days=settings.app.staleness_business_days)
+    status_issues = []
+    with spinner("Checking recent defect status changes and comments in Azure DevOps..."):
+        for bug in bugs:
+            revisions = await ado_actions_agent.get_work_item_revisions(project, bug.id)
+            comments = await ado_actions_agent.get_work_item_comments(project, bug.id)
+            status_issues.extend(_status_changes_without_comment(bug, revisions, comments, cutoff))
 
-    exceptions = []
-    exceptions += check_r1_mandatory_fields(bugs, test_cases)
-    exceptions += check_r2_traceability(bugs)
-    exceptions += check_r3_requirement_coverage(test_cases)
-    exceptions += check_r4_resolution_completeness(bugs)
-    exceptions += check_r5_state_vs_test_result(bugs, test_cases, detailed_rows, settings.app.consecutive_passes_for_r5)
-    exceptions += check_r6_staleness(bugs, settings.app.staleness_business_days)
-    exceptions += check_r7_area_path_consistency(bugs, test_cases)
-    exceptions += check_r8_automation_link(test_cases)
-    exceptions += check_r9_duplicate_hygiene(bugs)
-    exceptions += check_r10_sap_key_completeness(bugs)
-
-    _print_report(exceptions, len(bugs), len(test_cases))
+    test_case_issues = _incomplete_test_cases(test_cases)
+    defect_issues = _defect_issues(bugs)
+    test_run_issues = _test_run_issues(test_run_list.test_runs)
+    _print_test_case_section(test_case_issues)
+    _print_defect_section(defect_issues)
+    _print_status_section(status_issues)
+    _print_test_run_section(test_run_issues)
 
     if confirm("Save this report to output/04_ado_data_validation.md?"):
-        path = loader.write_report("04_ado_data_validation.md", _report_markdown(exceptions, len(bugs), len(test_cases)))
+        from external_data.loader import write_report
+
+        path = write_report("04_ado_data_validation.md", _report_markdown(
+            test_case_issues, defect_issues, status_issues, test_run_issues
+        ))
         console.print(f"[dim]Saved to {path}[/dim]")

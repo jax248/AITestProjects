@@ -13,16 +13,15 @@ from ui.console_ui import choose_from_list, console, print_error, print_menu, pr
 
 MENU_OPTIONS = [
     ("1", "AI Defect Triage & Cleanup"),
-    ("2", "Report Analysis & Recommendation"),
+    ("2", "Automation Report Analysis"),
     ("3", "Test-Result Summarisation"),
     ("4", "ADO Data Validation"),
     ("5", "Daily SLA-Breach Monitoring"),
     ("6", "Exit"),
 ]
 
-# Flows that need a live ADO project. Report Analysis (2) is excluded - it
-# only reads local Tosca execution files, no ADO project involved, so it
-# never triggers the picker.
+# Flows that need a live ADO project. Automation Report Analysis (2) remains
+# local-data only and is excluded from the project picker.
 NEEDS_PROJECT = {"1", "3", "4", "5"}
 
 
@@ -47,7 +46,7 @@ async def pick_project():
 
 
 async def main() -> None:
-    console.print("[bold cyan]Starting Argus - SAP Project QE Agent...[/bold cyan]\n")
+    console.print("[bold cyan]Starting - SAP Project QE Agent...[/bold cyan]\n")
 
     ado_ready = await wait_for_ado_mcp_ready()
     if not ado_ready:
@@ -59,7 +58,7 @@ async def main() -> None:
         )
 
     while True:
-        print_menu("Argus - SAP Project QE Agent", MENU_OPTIONS)
+        print_menu("SAP Project QE Agent", MENU_OPTIONS)
         choice = console.input("[bold]Select an option (1-6): [/bold]").strip()
 
         project = None

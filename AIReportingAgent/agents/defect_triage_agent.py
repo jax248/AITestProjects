@@ -1,6 +1,6 @@
 """
 Defect triage judgment agent - NO MCP toolset. Takes the already-fetched bug
-list as plain text and returns near-duplicate clusters + routing suggestions.
+list as plain text and returns possible duplicate clusters + routing suggestions.
 Fetching bugs is a direct ado_actions_agent.list_bugs() call; this agent only
 does the part that needs reading/reasoning.
 """

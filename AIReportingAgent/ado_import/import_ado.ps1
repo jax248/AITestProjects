@@ -1,317 +1,324 @@
 <#
 .SYNOPSIS
-    Loads the Argus demo dataset (requirements, test cases, bugs) into a real
-    Azure DevOps project via `az boards`, and wires the work item links that
-    agents/ado_actions_agent.py expects (see its _extract_linked_id() for the
-    exact link-type reasoning).
+    Imports dummy test run results into an EXISTING Azure DevOps Test Plan,
+    for the same 14 test cases created by import_ado.ps1.
 
 .DESCRIPTION
-    Reads ADO_Import_TestCases_and_Requirements.csv and ADO_Import_Bugs.csv
-    (both in this folder) and, in order:
-      1. Creates every User Story (Requirement) row.
-      2. Creates every Test Case row - Automation Status and Tosca Test Case
-         ID are folded into System.Tags as "automation:...;tosca-tcid:..."
-         tokens (see Merge-Tags below), not real custom fields - and links
-         it to its Requirement via a "Tests" relation
-         (System.LinkTypes.TestedBy family).
-      3. Creates every Bug row - SAP Transaction/Message/Transport ID are
-         likewise folded into System.Tags as "sap-txn:...;sap-msg:...;
-         transport:..." tokens - and links it to: its Test Case via
-         "Related", its Requirement via "Parent" (Hierarchy), and (where
-         "Duplicate Of" is set) the bug it duplicates via "Duplicate".
+    Reads ADO_Import_TestRuns.csv (Run Name, Run Date, External ID, Outcome,
+    Comment) and, per unique "Run Name":
+      1. Resolves each External ID to its real ADO Test Case work item
+         (by Title, looked up in ADO_Import_TestCases_and_Requirements.csv -
+         same matching approach as import_ado.ps1's Resolve-ExistingId).
+      2. Makes sure that work item is a Test Point in the target suite
+         (adding it if missing - a test result can only show up in the
+         Test Plan/Test hub if it is tied to a real Test Point; see
+         .NOTES).
+      3. Creates one Test Run against those points, patches in the outcome
+         + comment for each result, and marks the run Completed.
 
-    No ADO process customisation needed - this script uses only standard
-    fields (System.Tags for the 5 SAP/automation/tosca values, standard
-    Bug/Test Case/User Story fields for everything else). If you'd rather use
-    real typed custom fields instead of tags, add them to your process first
-    (Inherited process required) and edit the Merge-Tags calls below to set
-    discrete field args instead - but the tag convention needs no ADO admin
-    work at all, which is the point.
+    Unlike import_ado.ps1 (which only needs `az boards`, covered by the
+    azure-devops CLI extension), Test Plans/Points/Runs are NOT covered by
+    that extension, so this script talks to the Azure DevOps Test REST API
+    directly using a PAT (Basic auth) - see .NOTES.
 
-    Link types are deliberately NOT all "Tests"/"TestedBy" - see the comment
-    block in agents/ado_actions_agent.py's _extract_linked_id() for why reusing
-    one link-type family for both Bug<->TestCase and TestCase<->Requirement
-    would make Argus's extraction ambiguous.
+    The script lists the Test Plans that already exist in the project, asks
+    you to pick one, and asks for an explicit y/N confirmation before
+    creating anything.
 
 .NOTES
-    Requires: Azure CLI with the `azure-devops` extension.
-      az extension add --name azure-devops
-      az devops configure --defaults organization=<org-url> project=<project>
-      az devops login   (paste your PAT when prompted - the same one in .env)
+    Requires:
+      - Azure CLI with the azure-devops extension, already logged in
+        (`az devops login`) - used only for resolving Test Case titles to
+        work item IDs via `az boards query`, exactly like import_ado.ps1.
+      - A Personal Access Token with Test Plans (Read & Write) and Work
+        Items (Read) scope, passed via -Pat, $env:ADO_PAT, or
+        $env:AZURE_DEVOPS_EXT_PAT - or you'll be prompted for it. This is
+        needed because the Test Plans/Points/Runs REST API isn't exposed by
+        `az boards`, so this script calls it directly over HTTPS.
 
-    The tag prefixes below (sap-txn:, sap-msg:, transport:, automation:,
-    tosca-tcid:) MUST match TAG_PREFIXES in agents/ado_actions_agent.py
-    exactly, or Argus will read None for all of them. They match by default -
-    only edit both places together if you want different prefixes.
+    Why test points are needed: Azure DevOps will accept a test run/result
+    that isn't tied to a Test Point (e.g. for CI-published automated
+    results), but such results do NOT show up under the Test Plan's Runs or
+    against the Test Case's execution history - only "point-based" results
+    do. So this script adds each referenced Test Case to the target plan's
+    root suite (creating a Test Point) before creating the run.
 
-    The current Azure DevOps CLI does not expose the REST API's bypass-rules
-    option on `az boards work-item create`, so server-managed CreatedDate and
-    ChangedDate values may be set to the import time. The import still works;
-    ageing/staleness demos that depend on those dates may not fire.
+    Only the plan's ROOT suite is used by default. If your plan organizes
+    cases under child suites instead, pass -SuiteId to target one directly.
 
-    Use PowerShell 7.3+ (pwsh), not Windows PowerShell 5.1 - older versions
-    have known issues passing array arguments with embedded spaces/commas/
-    quotes (several Titles and Repro Steps values below have both) through to
-    a native command like az.exe, and rows can come through mangled. If a
-    row's Title/Repro Steps looks truncated or split into extra fields in
-    ADO after import, that's this - re-run with pwsh 7.3+.
+    Re-running is idempotent: test cases already in the suite are not
+    re-added, and a Run Name that already exists under the selected plan is
+    skipped rather than duplicated.
 
 .PARAMETER Organization
     Azure DevOps organisation URL, e.g. https://dev.azure.com/your-org
 
 .PARAMETER Project
-    Azure DevOps project name - must already exist (this script does not
-    create projects, only work items inside one).
+    Azure DevOps project name - must already exist and already contain the
+    Test Case work items created by import_ado.ps1.
+
+.PARAMETER Pat
+    Personal Access Token used for the raw REST calls (Test Plans/Points/
+    Runs). Falls back to $env:ADO_PAT, then $env:AZURE_DEVOPS_EXT_PAT, then
+    an interactive prompt.
+
+.PARAMETER TestPlanId
+    Optional. Skips the plan picker/confirmation and uses this plan ID
+    directly (still requires the plan to exist).
+
+.PARAMETER SuiteId
+    Optional. Defaults to the selected plan's root suite.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Organization,
     [Parameter(Mandatory = $true)][string]$Project,
-    [string]$RequirementsAndTestCasesCsv = "$PSScriptRoot/ADO_Import_TestCases_and_Requirements.csv",
-    [string]$BugsCsv = "$PSScriptRoot/ADO_Import_Bugs.csv",
-    [ValidateSet("UserStories", "TestCases", "Bugs", "All")]
-    [string]$ImportType
+    [string]$Pat = $(if ($env:ADO_PAT) { $env:ADO_PAT } else { $env:AZURE_DEVOPS_EXT_PAT }),
+    [string]$TestRunsCsv = "$PSScriptRoot/ADO_Import_TestRuns.csv",
+    [string]$TestCasesCsv = "$PSScriptRoot/ADO_Import_TestCases_and_Requirements.csv",
+    [int]$TestPlanId,
+    [int]$SuiteId
 )
 
 $ErrorActionPreference = "Stop"
-Write-Host "=== Argus ADO demo data import ===" -ForegroundColor Cyan
+Write-Host "=== ADO test run import ===" -ForegroundColor Cyan
 Write-Host "Organization: $Organization"
 Write-Host "Project:      $Project"
 
-if (-not $ImportType) {
-    Write-Host "`nSelect data to import:"
-    Write-Host "  1 - User Stories"
-    Write-Host "  2 - Test Cases"
-    Write-Host "  3 - Bugs"
-    Write-Host "  4 - Import All"
+if (-not $Pat) {
+    $securePat = Read-Host "Enter your Azure DevOps PAT (Test Plans Read & Write, Work Items Read)" -AsSecureString
+    $Pat = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePat))
+}
+if (-not $Pat) {
+    Write-Error "No PAT provided - set -Pat, `$env:ADO_PAT, or `$env:AZURE_DEVOPS_EXT_PAT."
+}
+
+$authHeader = "Basic " + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$Pat"))
+$headers = @{ Authorization = $authHeader }
+$projectEncoded = [uri]::EscapeDataString($Project)
+$base = "$Organization/$projectEncoded/_apis"
+
+function Invoke-Ado {
+    <# Thin wrapper around Invoke-RestMethod: adds auth, serializes the
+       body (as a JSON array when -BodyIsArray is set - required for the
+       Results Add/Update endpoints, which reject a wrapped object), and
+       surfaces ADO's error message instead of a raw HTTP exception. #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Method,
+        [Parameter(Mandatory = $true)][string]$Uri,
+        $Body,
+        [switch]$BodyIsArray
+    )
+    $callParams = @{ Method = $Method; Uri = $Uri; Headers = $headers; ContentType = "application/json" }
+    if ($null -ne $Body) {
+        if ($BodyIsArray) {
+            # ConvertTo-Json -AsArray is unavailable in Windows PowerShell 5.1.
+            $callParams["Body"] = (ConvertTo-Json -InputObject ([array]$Body) -Depth 10)
+        } else {
+            $callParams["Body"] = (ConvertTo-Json -InputObject $Body -Depth 10)
+        }
+    }
+    try {
+        return Invoke-RestMethod @callParams
+    } catch {
+        $detail = $_.ErrorDetails.Message
+        if ($detail) {
+            Write-Error "$Method $Uri failed:`n$detail"
+        } else {
+            throw
+        }
+    }
+}
+
+function Get-TestPlans {
+    param([int]$PlanId)
+    $routeParameters = @("project=$Project")
+    if ($PlanId) { $routeParameters += "planId=$PlanId" }
+    $json = & az devops invoke `
+        --organization $Organization `
+        --area testplan `
+        --resource plans `
+        --route-parameters $routeParameters `
+        --api-version 7.1 `
+        --output json 2>$null | Out-String
+    if ($LASTEXITCODE -ne 0 -or -not $json.Trim()) {
+        Write-Error "Azure CLI could not retrieve test plan data. Ensure 'az devops login' is configured for $Organization."
+    }
+    return ($json | ConvertFrom-Json)
+}
+
+# --- Step 1: List test plans, ask the user to pick one + confirm ---
+if ($TestPlanId) {
+    Write-Host "`nFetching test plan ID $TestPlanId in '$Project'..." -ForegroundColor Yellow
+    $selectedPlan = Get-TestPlans -PlanId $TestPlanId
+    if (-not $selectedPlan -or -not $selectedPlan.id -or -not $selectedPlan.name) {
+        Write-Error "Test plan ID $TestPlanId was not found in '$Project'."
+    }
+} else {
+    Write-Host "`nFetching test plans in '$Project'..." -ForegroundColor Yellow
+    $plansResp = Get-TestPlans
+    $planCandidates = if ($plansResp.value) { $plansResp.value } elseif ($plansResp.plans) { $plansResp.plans } else { $plansResp }
+    $plans = @($planCandidates | Where-Object { $_.id -and $_.name })
+    if ($plans.Count -eq 0) {
+        $responseProperties = ($plansResp.PSObject.Properties.Name -join ", ")
+        Write-Error "No readable test plans found in project '$Project'. Verify the PAT has Test Plans Read access and that a test plan exists. Response properties: $responseProperties. You can also pass -TestPlanId <id> to fetch a specific plan."
+    }
+    Write-Host "`nTest plans in '$Project':"
+    for ($i = 0; $i -lt $plans.Count; $i++) {
+        Write-Host "  $($i + 1) - $($plans[$i].name) (ID: $($plans[$i].id), state: $($plans[$i].state))"
+    }
     do {
-        $choice = (Read-Host "Choice [1-4]").Trim()
-    } while ($choice -notin @("1", "2", "3", "4"))
-    $ImportType = switch ($choice) {
-        "1" { "UserStories" }
-        "2" { "TestCases" }
-        "3" { "Bugs" }
-        "4" { "All" }
+        $choice = (Read-Host "`nSelect a test plan [1-$($plans.Count)]").Trim()
+    } while (-not ($choice -as [int]) -or [int]$choice -lt 1 -or [int]$choice -gt $plans.Count)
+    $selectedPlan = $plans[[int]$choice - 1]
+}
+
+$planId = [int]$selectedPlan.id
+$rootSuiteId = if ($SuiteId) { $SuiteId } else { [int]$selectedPlan.rootSuite.id }
+Write-Host "`nSelected plan: '$($selectedPlan.name)' (ID: $planId), suite: $rootSuiteId" -ForegroundColor Cyan
+
+$confirm = (Read-Host "Import the dummy test runs into this plan? [Y/N]").Trim()
+if ($confirm -notin @("y", "Y", "yes", "Yes")) {
+    Write-Host "Aborted - no changes made." -ForegroundColor Yellow
+    exit 0
+}
+
+# --- Step 2: Resolve each External ID referenced in the runs CSV to a
+# real Test Case work item ID (via its Title, same lookup import_ado.ps1
+# uses) ---
+$allTcRows = Import-Csv $TestCasesCsv | Where-Object { $_.'Work Item Type' -eq 'Test Case' }
+$titleByExternalId = @{}
+foreach ($t in $allTcRows) { $titleByExternalId[$t.'External ID'] = $t.Title }
+
+$runRows = Import-Csv $TestRunsCsv
+$externalIds = @($runRows.'External ID' | Select-Object -Unique)
+
+Write-Host "`nStep 1: Resolving $($externalIds.Count) test case(s) to work item IDs" -ForegroundColor Yellow
+$workItemIdByExternalId = @{}
+foreach ($extId in $externalIds) {
+    $title = $titleByExternalId[$extId]
+    if (-not $title) {
+        Write-Warning "No Title found for $extId in $TestCasesCsv - skipping."
+        continue
     }
-}
-
-function Should-Import {
-    param([string]$Kind)
-    return $ImportType -eq "All" -or $ImportType -eq $Kind
-}
-
-function Get-ImportPath {
-    param([string]$CsvPath)
-    return $Project
-}
-
-# External ID (e.g. "REQ-FI-104", "TC-SD-0032", "BUG-1002") -> real ADO work item ID
-$idMap = @{}
-$titleMap = @{}
-$createdMap = @{}
-
-function Merge-Tags {
-    <# Appends "prefix:value" tokens onto an existing semicolon-separated
-       Tags string, skipping any blank values. Must match TAG_PREFIXES in
-       agents/ado_actions_agent.py - see .NOTES above. #>
-    param([string]$BaseTags, [hashtable]$Tokens)
-    $parts = @()
-    if ($BaseTags) { $parts += $BaseTags }
-    foreach ($prefix in $Tokens.Keys) {
-        $value = $Tokens[$prefix]
-        if ($value -and $value -ne "-") {
-            $parts += "$prefix$value"
-        }
-    }
-    return ($parts -join ";")
-}
-
-function New-Wi {
-    param([string]$Type, [hashtable]$Fields, [string]$ExternalId)
-    $title = $Fields["System.Title"]
-    $existingId = Resolve-ExistingId $title
-    if ($existingId) {
-        Write-Host "[skip]   $Type ($ExternalId) already exists with ID $existingId"
-        $idMap[$ExternalId] = $existingId
-        $createdMap[$ExternalId] = $false
-        return $existingId
-    }
-    $fieldArgs = @()
-    foreach ($key in $Fields.Keys) {
-        if ($key -eq "System.Title") { continue }
-        $val = $Fields[$key]
-        if ($null -ne $val -and $val -ne "") {
-            $fieldArgs += "$key=$val"
-        }
-    }
-    Write-Host "[create] $Type ($ExternalId): $title"
-    $result = az boards work-item create `
-        --type $Type `
-        --title $title `
-        --org $Organization `
-        --project $Project `
-        --fields $fieldArgs `
-        --output json | ConvertFrom-Json
-    $idMap[$ExternalId] = $result.id
-    $titleMap[$title] = $result.id
-    $createdMap[$ExternalId] = $true
-    return $result.id
-}
-
-function Resolve-ExistingId {
-    param([string]$Title)
-    if (-not $Title) { return $null }
-    if ($titleMap.ContainsKey($Title)) { return $titleMap[$Title] }
-    $escapedTitle = $Title.Replace("'", "''")
+    $escapedTitle = $title.Replace("'", "''")
     $wiql = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '$Project' AND [System.Title] = '$escapedTitle'"
     $matches = az boards query --wiql $wiql --org $Organization --output json | ConvertFrom-Json
     if ($matches -and $matches.Count -gt 0) {
-        $titleMap[$Title] = $matches[0].id
-        return $matches[0].id
-    }
-    return $null
-}
-
-function Set-BugState {
-    param([int]$Id, [string]$State, [string]$ResolvedReason)
-    if (-not $Id) { return }
-    if ($State -eq "Active") {
-        az boards work-item update --id $Id --state Active --org $Organization --output none
-    } elseif ($State -eq "Resolved") {
-        az boards work-item update --id $Id --state Active --org $Organization --output none
-        az boards work-item update --id $Id --state Resolved --org $Organization --output none
-    } elseif ($State -eq "Closed") {
-        az boards work-item update --id $Id --state Active --org $Organization --output none
-        az boards work-item update --id $Id --state Resolved --org $Organization --output none
-        az boards work-item update --id $Id --state Closed --org $Organization --output none
-    }
-    if ($ResolvedReason -and $State -in @("Resolved", "Closed")) {
-        az boards work-item update --id $Id --fields "Microsoft.VSTS.Common.ResolvedReason=$ResolvedReason" --org $Organization --output none
+        $workItemIdByExternalId[$extId] = [int]$matches[0].id
+        Write-Host "[found]  $extId -> work item $($matches[0].id)"
+    } else {
+        Write-Warning "$extId ('$title') not found in ADO - run import_ado.ps1 first. Skipping."
     }
 }
 
-function Add-Link {
-    param([string]$SourceExternalId, [string]$TargetExternalId, [string]$RelationType)
-    $sourceId = $idMap[$SourceExternalId]
-    $targetId = $idMap[$TargetExternalId]
-    if (-not $targetId) {
-        $targetRow = $allRowsByExternalId[$TargetExternalId]
-        if ($targetRow) { $targetId = Resolve-ExistingId $targetRow.Title }
+# --- Step 3: Make sure every resolved test case is a Test Point in the
+# target suite (add any that are missing) ---
+Write-Host "`nStep 2: Ensuring test cases are in suite $rootSuiteId" -ForegroundColor Yellow
+$existingPoints = Invoke-Ado -Method GET -Uri "$base/test/Plans/$planId/Suites/$rootSuiteId/points?api-version=7.1"
+$existingIds = @($existingPoints.value | ForEach-Object { [int]$_.testCase.id })
+$idsToAdd = @($workItemIdByExternalId.Values | Select-Object -Unique | Where-Object { $_ -notin $existingIds })
+if ($idsToAdd.Count -gt 0) {
+    $testCaseBody = @($idsToAdd | ForEach-Object {
+        @{ workItem = @{ id = [int]$_ } }
+    })
+    $addResponse = Invoke-Ado -Method POST -Uri "$base/testplan/Plans/$planId/Suites/$rootSuiteId/TestCase?api-version=7.1-preview.2" -Body $testCaseBody -BodyIsArray
+    Write-Host "[link]   Add request returned $(@($addResponse.value).Count) item(s)"
+    $verifyPoints = Invoke-Ado -Method GET -Uri "$base/test/Plans/$planId/Suites/$rootSuiteId/points?api-version=7.1"
+    $verifiedIds = @($verifyPoints.value | ForEach-Object { [int]$_.testCase.id })
+    $missingIds = @($idsToAdd | Where-Object { $_ -notin $verifiedIds })
+    if ($missingIds.Count -gt 0) {
+        Write-Error "Azure DevOps did not create test points for work item IDs: $($missingIds -join ', '). Verify the test cases are eligible for this suite and the PAT has Test Plans write permission."
     }
-    if (-not $sourceId -or -not $targetId) {
-        Write-Warning "Skipping link $SourceExternalId -> $TargetExternalId ($RelationType): one side wasn't created (check the CSV row exists)."
-        return
-    }
-    $sourceWorkItem = az boards work-item show --id $sourceId --expand relations --org $Organization --output json | ConvertFrom-Json
-    $targetUrlSuffix = "/$targetId"
-    $linkExists = @($sourceWorkItem.relations) | Where-Object {
-        $relation = $_
-        $sameTarget = $relation.url.EndsWith($targetUrlSuffix)
-        $sameType = switch ($RelationType) {
-            "Related" { $relation.rel -eq "System.LinkTypes.Related" }
-            "Tests" { $relation.rel -like "*TestedBy*" }
-            "Parent" { $relation.rel -like "*Hierarchy*" }
-            "Duplicate" { $relation.rel -like "*Duplicate*" }
-            default { $relation.rel -eq $RelationType }
-        }
-        $sameTarget -and $sameType
-    }
-    if ($linkExists) {
-        Write-Host "[skip]   Link already exists: $SourceExternalId --($RelationType)--> $TargetExternalId"
-        return
-    }
-    Write-Host "[link]   $SourceExternalId --($RelationType)--> $TargetExternalId"
-    az boards work-item relation add `
-        --id $sourceId `
-        --relation-type $RelationType `
-        --target-id $targetId `
-        --org $Organization | Out-Null
+    Write-Host "[link]   Added $($idsToAdd.Count) test case(s) to the suite"
+} else {
+    Write-Host "[skip]   All referenced test cases already in the suite"
 }
 
-# --- Step 1: Requirements (User Story rows) ---
-$allTcRows = Import-Csv $RequirementsAndTestCasesCsv
-$allRowsByExternalId = @{}
-foreach ($row in $allTcRows) { $allRowsByExternalId[$row.'External ID'] = $row }
-$requirementRows = $allTcRows | Where-Object { $_.'Work Item Type' -eq 'User Story' }
-if (Should-Import "UserStories") {
-    Write-Host "`nStep 1: Requirements from $RequirementsAndTestCasesCsv" -ForegroundColor Yellow
-    foreach ($r in $requirementRows) {
-        New-Wi -Type "User Story" -ExternalId $r.'External ID' -Fields @{
-            "System.Title"        = $r.Title
-            "System.State"        = $r.State
-            "System.AreaPath"     = Get-ImportPath $r.'Area Path'
-            "System.IterationPath" = Get-ImportPath $r.'Iteration Path'
-            "System.Tags"         = $r.Tags
-        }
+# --- Step 4: Get the Test Point ID for each test case (assumes the
+# default single configuration - first point returned) ---
+$pointIdByExternalId = @{}
+$allPoints = Invoke-Ado -Method GET -Uri "$base/test/Plans/$planId/Suites/$rootSuiteId/points?api-version=7.1"
+$pointByWorkItemId = @{}
+foreach ($point in @($allPoints.value)) {
+    $pointByWorkItemId[[int]$point.testCase.id] = [int]$point.id
+}
+foreach ($extId in $workItemIdByExternalId.Keys) {
+    $wiId = $workItemIdByExternalId[$extId]
+    if ($pointByWorkItemId.ContainsKey($wiId)) {
+        $pointIdByExternalId[$extId] = $pointByWorkItemId[$wiId]
+    } else {
+        Write-Warning "No test point resolved for $extId (work item $wiId) - its rows will be skipped."
     }
 }
 
-# --- Step 2: Test Cases (Automation Status + Tosca Test Case ID folded into
-# Tags), then link each to its Requirement ---
-$testCaseRows = $allTcRows | Where-Object { $_.'Work Item Type' -eq 'Test Case' }
-if (Should-Import "TestCases") {
-    Write-Host "`nStep 2: Test Cases from $RequirementsAndTestCasesCsv" -ForegroundColor Yellow
-    foreach ($t in $testCaseRows) {
-        $tags = Merge-Tags -BaseTags $t.Tags -Tokens @{
-            "automation:"  = $t.'Automation Status'
-            "tosca-tcid:"  = $t.'Tosca Test Case ID'
-        }
-        New-Wi -Type "Test Case" -ExternalId $t.'External ID' -Fields @{
-            "System.Title"          = $t.Title
-            "System.State"          = $t.State
-            "System.AreaPath"       = Get-ImportPath $t.'Area Path'
-            "System.IterationPath"  = Get-ImportPath $t.'Iteration Path'
-            "System.Tags"           = $tags
+# --- Step 5: One Test Run per unique "Run Name" in the CSV ---
+Write-Host "`nStep 3: Creating test runs from $TestRunsCsv" -ForegroundColor Yellow
+$existingRuns = Invoke-Ado -Method GET -Uri "$base/test/runs?planId=$planId&api-version=7.1"
+$existingRunNames = @($existingRuns.value | ForEach-Object { $_.name })
+
+$runGroups = $runRows | Group-Object 'Run Name'
+$createdRunCount = 0
+foreach ($group in $runGroups) {
+    $runName = $group.Name
+    if ($existingRunNames -contains $runName) {
+        Write-Host "[skip]   Test run '$runName' already exists in this plan"
+        continue
+    }
+
+    $rowsByPointId = @{}
+    $pointIds = @()
+    foreach ($row in $group.Group) {
+        $extId = $row.'External ID'
+        if (-not $pointIdByExternalId.ContainsKey($extId)) { continue }
+        $pid = $pointIdByExternalId[$extId]
+        $pointIds += $pid
+        $rowsByPointId[$pid] = $row
+    }
+    if ($pointIds.Count -eq 0) {
+        Write-Warning "Skipping run '$runName' - no resolvable test points."
+        continue
+    }
+
+    $runDate = $group.Group[0].'Run Date'
+    $runDateIso = "$($runDate)T09:00:00Z"
+
+    Write-Host "[create] Test run '$runName' ($($pointIds.Count) test case(s), $runDate)"
+    $newRun = Invoke-Ado -Method POST -Uri "$base/test/runs?api-version=7.1" -Body @{
+        name        = $runName
+        plan        = @{ id = "$planId" }
+        pointIds    = $pointIds
+        startedDate = $runDateIso
+    }
+    $runId = $newRun.id
+
+    $resultsResp = Invoke-Ado -Method GET -Uri "$base/test/Runs/$runId/results?api-version=7.1"
+    $patchBody = @()
+    foreach ($result in $resultsResp.value) {
+        $ptId = [int]$result.testPoint.id
+        if (-not $rowsByPointId.ContainsKey($ptId)) { continue }
+        $row = $rowsByPointId[$ptId]
+        $patchBody += @{
+            id            = $result.id
+            state         = "Completed"
+            outcome       = $row.Outcome
+            comment       = $row.Comment
+            startedDate   = $runDateIso
+            completedDate = $runDateIso
         }
     }
-    if ($ImportType -eq "All") {
-        foreach ($t in $testCaseRows) {
-            if ($t.'Linked Requirement') {
-                Add-Link -SourceExternalId $t.'External ID' -TargetExternalId $t.'Linked Requirement' -RelationType "Tests"
-            }
-        }
+    Invoke-Ado -Method PATCH -Uri "$base/test/Runs/$runId/results?api-version=7.1" -Body $patchBody -BodyIsArray | Out-Null
+
+    try {
+        Invoke-Ado -Method PATCH -Uri "$base/test/runs/$runId?api-version=7.1" -Body @{
+            state         = "Completed"
+            completedDate = $runDateIso
+        } | Out-Null
+    } catch {
+        Write-Warning "Run '$runName' (ID $runId) results were recorded, but marking the run Completed failed: $_"
     }
+
+    Write-Host "         -> run ID $runId, $($patchBody.Count) result(s) recorded" -ForegroundColor Green
+    $createdRunCount++
 }
 
-# --- Step 3: Bugs (SAP Transaction/Message/Transport ID folded into Tags),
-# then link each to Test Case / Requirement / Duplicate ---
-$bugRows = Import-Csv $BugsCsv
-foreach ($row in $bugRows) { $allRowsByExternalId[$row.'External ID'] = $row }
-if (Should-Import "Bugs") {
-    Write-Host "`nStep 3: Bugs from $BugsCsv" -ForegroundColor Yellow
-    foreach ($b in $bugRows) {
-        $tags = Merge-Tags -BaseTags $b.Tags -Tokens @{
-            "sap-txn:"   = $b.'SAP Transaction'
-            "sap-msg:"   = $b.'SAP Message'
-            "transport:" = $b.'Transport ID'
-        }
-        New-Wi -Type "Bug" -ExternalId $b.'External ID' -Fields @{
-            "System.Title"               = $b.Title
-            "System.State"               = "New"
-            "Microsoft.VSTS.Common.Severity" = $b.Severity
-            "System.AreaPath"            = Get-ImportPath $b.'Area Path'
-            "System.IterationPath"       = Get-ImportPath $b.'Iteration Path'
-            "System.Tags"                = $tags
-            "Microsoft.VSTS.TCM.ReproSteps" = $b.'Repro Steps'
-            "System.CreatedDate"         = $b.'Created Date'
-            "System.ChangedDate"          = $b.'Changed Date'
-        }
-        if ($createdMap[$b.'External ID']) {
-            Set-BugState -Id $idMap[$b.'External ID'] -State $b.State -ResolvedReason $b.'Resolved Reason'
-        }
-    }
-    foreach ($b in $bugRows) {
-            if ($b.'Linked Test Case') {
-                Add-Link -SourceExternalId $b.'External ID' -TargetExternalId $b.'Linked Test Case' -RelationType "Related"
-            }
-            if ($b.'Linked Requirement') {
-                Add-Link -SourceExternalId $b.'External ID' -TargetExternalId $b.'Linked Requirement' -RelationType "Parent"
-            }
-            if ($b.'Duplicate Of') {
-                Add-Link -SourceExternalId $b.'External ID' -TargetExternalId $b.'Duplicate Of' -RelationType "Duplicate"
-            }
-    }
-}
-
-Write-Host "`n=== Done: $($idMap.Count) work items created ===" -ForegroundColor Green
-Write-Host "Azure DevOps may set CreatedDate/ChangedDate to the import time;"
-Write-Host "ageing/staleness alerts may therefore not fire on imported items."
+Write-Host "`n=== Done: $createdRunCount test run(s) created in plan '$($selectedPlan.name)' ===" -ForegroundColor Green

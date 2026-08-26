@@ -106,7 +106,7 @@ def load_sla_rules() -> dict:
         ws = wb["SLA_Thresholds"]
         rules = dict(defaults)
         res = {}
-        for row in ws.iter_rows(min_row=4, values_only=True):
+        for row in ws.iter_rows(min_row=3, values_only=True):
             if not row or not row[0]:
                 continue
             category, metric, scope, threshold, unit, _notes = (list(row) + [None] * 6)[:6]
