@@ -79,6 +79,7 @@ class AppConfig(BaseModel):
     output_dir: str = "output"
     external_data_dir: str = "external_data/input"
     staleness_business_days: int = 5
+    status_change_window_days: int = 30
     consecutive_passes_for_r5: int = 2
 
 

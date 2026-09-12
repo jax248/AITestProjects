@@ -40,6 +40,8 @@ app:
   external_data_dir: "external_data/input"
   # Business-day staleness threshold used by the ADO Data Validation flow (R6).
   staleness_business_days: 5
+  # Number of recent days to inspect for defect status changes without comments.
+  status_change_window_days: 30
   # Consecutive-pass threshold used by the ADO Data Validation flow (R5) to
   # flag a bug that's still open despite its linked test now passing.
   consecutive_passes_for_r5: 2
